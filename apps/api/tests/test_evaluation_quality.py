@@ -311,6 +311,38 @@ class EvaluationQualityTest(unittest.TestCase):
         self.assertNotIn("상수 선언 확인", result["strengths"])
         self.assertNotIn("상수 선언을 정확히 확인했습니다.", result["strengths"])
 
+    def test_insufficient_answer_does_not_echo_llm_feedback(self):
+        question = strong_question()
+        analysis = {"questions": [question], "contextFiles": []}
+
+        for answer in ["몰루", "ㅇㅇ ㄴㅇㅁㄴㅇㅁㄴㄹ"]:
+            with self.subTest(answer=answer):
+                fallback = build_fallback_quiz_evaluation(
+                    analysis,
+                    [{"questionId": question["id"], "answer": answer}],
+                    False,
+                )
+                parsed = {
+                    "summary": "parsed",
+                    "questionEvaluations": [{
+                        "questionId": question["id"],
+                        "score": 0,
+                        "missing": [answer, "실행 흐름 설명"],
+                        "incorrect": [answer],
+                    }],
+                }
+
+                result = normalize_quiz_evaluation(parsed, fallback, [question])
+                evaluation = result["questionEvaluations"][0]
+
+                self.assertEqual(evaluation["answerType"], "insufficient")
+                self.assertEqual(
+                    evaluation["missing"],
+                    ["파일, symbol, 실행 순서 또는 변경 영향을 실제 코드 근거와 연결해야 합니다."],
+                )
+                self.assertEqual(evaluation["incorrect"], [])
+                self.assertNotIn(answer, result["weaknesses"])
+
     def test_response_models_preserve_quality_and_invalid_status(self):
         evidence = CodeEvidence(
             id="constant",

@@ -29,6 +29,7 @@ function CommitAnalyzingContent() {
   const activeStepRef = useRef(0);
   const url = searchParams.get("url") ?? "";
   const consentFromStart = searchParams.get("privateRepoConsent") === "1";
+  const audience = searchParams.get("audience") === "interview" || searchParams.get("audience") === "review" ? searchParams.get("audience") : "builder";
   const [activeStep, setActiveStep] = useState(0);
   const [isComplete, setIsComplete] = useState(false);
   const [error, setError] = useState("");
@@ -57,7 +58,7 @@ function CommitAnalyzingContent() {
       const response = await fetch("/api/analyze-commit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, privateRepoConsent: privateRepoConsent || consentFromStart })
+        body: JSON.stringify({ url, privateRepoConsent: privateRepoConsent || consentFromStart, audience })
       });
       const data = await response.json();
 
@@ -95,7 +96,7 @@ function CommitAnalyzingContent() {
     });
 
     return () => window.clearInterval(interval);
-  }, [consentFromStart, privateRepoConsent, retryKey, router, url]);
+  }, [audience, consentFromStart, privateRepoConsent, retryKey, router, url]);
 
   function acceptPrivateRepoConsent() {
     setPrivateRepoConsent(true);

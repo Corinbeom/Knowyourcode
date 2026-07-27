@@ -1,4 +1,4 @@
-import type { CodeEvidence, CommitAnalysisResult, CommitFileChange, CommitInfo, FileSummary } from "./types";
+import type { AnalysisAudience, CodeEvidence, CommitAnalysisResult, CommitFileChange, CommitInfo, FileSummary } from "./types";
 import { redactSecrets } from "./redaction";
 
 const MAX_CONTEXT_FILES = 12;
@@ -13,6 +13,7 @@ export type CommitStaticContext = {
   files: CommitFileChange[];
   totalAdditions: number;
   totalDeletions: number;
+  audience: AnalysisAudience;
   contextFiles: FileSummary[];
   evidenceSnippets: CodeEvidence[];
 };
@@ -22,7 +23,7 @@ export function buildCommitStaticContext(input: {
   files: CommitFileChange[];
   totalAdditions: number;
   totalDeletions: number;
-}): CommitStaticContext {
+}, audience: AnalysisAudience = "builder"): CommitStaticContext {
   const rankedFiles = [...input.files].sort((a, b) => scoreCommitFile(b) - scoreCommitFile(a));
   const contextFiles = rankedFiles.slice(0, MAX_CONTEXT_FILES).map(toCommitFileSummary);
   const evidenceSnippets = buildCommitEvidenceSnippets(rankedFiles);
@@ -32,6 +33,7 @@ export function buildCommitStaticContext(input: {
     files: input.files,
     totalAdditions: input.totalAdditions,
     totalDeletions: input.totalDeletions,
+    audience,
     contextFiles,
     evidenceSnippets
   };
@@ -47,6 +49,7 @@ export function buildFallbackCommitAnalysis(context: CommitStaticContext): Commi
       fileCount: context.files.length,
       totalAdditions: context.totalAdditions,
       totalDeletions: context.totalDeletions,
+      audience: context.audience,
       ai: { provider: "fallback", used: false, reason: "분석 가능한 실행 흐름이 부족합니다." },
       contextFiles: keyFiles,
       evidenceSnippets: context.evidenceSnippets,
@@ -72,6 +75,7 @@ export function buildFallbackCommitAnalysis(context: CommitStaticContext): Commi
     fileCount: context.files.length,
     totalAdditions: context.totalAdditions,
     totalDeletions: context.totalDeletions,
+    audience: context.audience,
     ai: {
       provider: "fallback",
       used: false,

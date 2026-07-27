@@ -27,6 +27,7 @@ type StaticContext = {
   questionLevel: QuestionLevel;
   questionTypes: QuestionType[];
   questionTargets: string[];
+  audience: "builder" | "interview" | "review";
   fileCount: number;
   contextFiles: FileSummary[];
   evidenceSnippets: CodeEvidence[];
@@ -243,6 +244,8 @@ Repository: https://github.com/${context.commit.owner}/${context.commit.repo}
 Commit: ${context.commit.sha}
 Commit message: ${context.commit.message}
 Author: ${context.commit.author}
+사용자 목적: ${context.audience}
+사용자 목적에 맞춰 질문의 강조점을 조정하세요: builder는 수정·운영에 필요한 흐름과 위험, interview는 설계 의도와 설명력, review는 영향 범위·테스트·리뷰 위험을 우선합니다.
 Changed files: ${context.files.length}
 Additions: ${context.totalAdditions}
 Deletions: ${context.totalDeletions}
@@ -366,6 +369,8 @@ Repository: ${context.repo.url}
 질문 난이도: ${formatQuestionLevel(context.questionLevel)}
 질문 유형: ${formatQuestionTypes(context.questionTypes)}
 관심 기능: ${formatQuestionTargets(context.questionTargets)}
+사용자 목적: ${context.audience}
+builder는 수정·운영 흐름과 위험, interview는 설계 의도와 설명력, review는 영향 범위·테스트·리뷰 위험을 우선하세요.
 Difficulty guide:
 ${buildQuestionLevelGuide(context.questionLevel)}
 
@@ -714,6 +719,10 @@ export function enforceDeterministicQuizGuards(
       changed = true;
       return { questionId: question.id, ...buildInvalidQuestionEvaluation(question, invalidReason) };
     }
+    if (answerType === "insufficient") {
+      changed = true;
+      return { questionId: question.id, ...buildInsufficientEvaluation(question, answer) };
+    }
     if (answerType !== "question_challenge" || !current) return current;
     changed = true;
     return {
@@ -819,18 +828,18 @@ async function evaluateQuizWithPrompt(
     const fallbackEvaluation = fallback.questionEvaluations.find((item) => item.questionId === question.id) ?? fallback.questionEvaluations[0];
 
     const answerType = fallbackEvaluation.answerType || parsedEvaluation?.answerType || "substantive";
-    if (fallbackEvaluation.evaluationStatus === "invalid_question") return fallbackEvaluation;
+    if (fallbackEvaluation.evaluationStatus === "invalid_question" || answerType === "insufficient") {
+      return fallbackEvaluation;
+    }
     const score = normalizeEvaluationScore(parsedEvaluation?.score, scoreDivisor);
     const challengeScore = answerType === "question_challenge" ? Math.min(score, 20) : score;
     return ensureEvidenceGroundedFeedback({
       questionId: question.id,
-      score: answerType === "insufficient" ? Math.min(score, 10) : challengeScore,
-      scoreReason: answerType === "insufficient"
-        ? "코드 이해 근거가 드러나지 않아 낮게 평가했습니다."
-        : answerType === "question_challenge"
-          ? "문항 근거는 유효하지만 답변에서 요구한 코드 동작을 설명하지 않아 제한적으로 평가했습니다."
-          : parsedEvaluation?.scoreReason || fallbackEvaluation.scoreReason,
-      understood: answerType === "insufficient" || answerType === "question_challenge" ? [] : normalizeStringArray(parsedEvaluation?.understood, fallbackEvaluation.understood),
+      score: challengeScore,
+      scoreReason: answerType === "question_challenge"
+        ? "문항 근거는 유효하지만 답변에서 요구한 코드 동작을 설명하지 않아 제한적으로 평가했습니다."
+        : parsedEvaluation?.scoreReason || fallbackEvaluation.scoreReason,
+      understood: answerType === "question_challenge" ? [] : normalizeStringArray(parsedEvaluation?.understood, fallbackEvaluation.understood),
       missing: normalizeStringArray(parsedEvaluation?.missing, fallbackEvaluation.missing),
       incorrect: normalizeStringArray(parsedEvaluation?.incorrect, fallbackEvaluation.incorrect),
       relatedFiles: normalizeStringArray(parsedEvaluation?.relatedFiles, question.relatedFiles),

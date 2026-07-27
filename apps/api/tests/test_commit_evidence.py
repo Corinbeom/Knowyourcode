@@ -8,6 +8,7 @@ from app.services.commit_analysis import (
     split_patch_hunks,
 )
 from app.services.llm import (
+    build_commit_analysis_prompt,
     enforce_commit_question_quality,
     is_question_evidence_aligned,
     normalize_commit_questions,
@@ -34,6 +35,13 @@ def sample_commit_changes(files):
 
 
 class CommitEvidenceTest(unittest.TestCase):
+    def test_commit_prompt_includes_audience_guidance(self):
+        context = build_commit_static_context(sample_commit_changes([]), "interview")
+        prompt = build_commit_analysis_prompt({**context, "questionCount": 4})
+
+        self.assertIn("사용자 목적: interview", prompt)
+        self.assertIn("interview는 설계 의도와 설명력", prompt)
+
     def test_split_patch_hunks_separates_multiple_hunks(self):
         file = {
             "path": "app/service.py",

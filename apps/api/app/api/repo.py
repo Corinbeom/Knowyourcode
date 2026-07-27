@@ -39,7 +39,7 @@ def analyze_repo(
         question_types = normalize_question_types(payload.questionTypes)
         question_targets = normalize_question_targets(payload.questionTargets)
 
-        context = build_repo_static_context(repo, files, focus, question_level, question_types, question_targets)
+        context = build_repo_static_context(repo, files, focus, question_level, question_types, question_targets, payload.audience)
         fallback = build_fallback_repo_analysis(context)
         analysis = generate_repo_analysis(context, fallback)
         if not analysis.get("questions"):

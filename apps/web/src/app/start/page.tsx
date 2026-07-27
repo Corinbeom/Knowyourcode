@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { signIn, useSession } from "next-auth/react";
 import { track } from "@vercel/analytics";
 import { DEFAULT_QUESTION_TYPES, saveAnalysisSetup } from "@/lib/analysis-session";
+import type { AnalysisAudience } from "@/lib/types";
 import { effectiveRemaining, formatResetTime, type QuotaStatus } from "@/lib/quota";
 import { AuthButton } from "../auth-button";
 
@@ -36,6 +37,32 @@ const MODE_GUIDES = {
   button: string;
 }>;
 
+const AUDIENCE_OPTIONS: {
+  value: AnalysisAudience;
+  label: string;
+  title: string;
+  description: string;
+}[] = [
+  {
+    value: "builder",
+    label: "빌더",
+    title: "직접 고치고 운영하기",
+    description: "코드 흐름과 수정·운영 리스크를 중심으로 확인합니다."
+  },
+  {
+    value: "interview",
+    label: "취업",
+    title: "내 프로젝트 설명하기",
+    description: "설계 의도와 기술 선택을 면접 답변처럼 점검합니다."
+  },
+  {
+    value: "review",
+    label: "실무",
+    title: "리뷰와 영향 범위 보기",
+    description: "변경 영향, 테스트 공백, 리뷰 포인트를 우선 확인합니다."
+  }
+];
+
 export default function StartPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
@@ -45,6 +72,7 @@ export default function StartPage() {
   const [quotaError, setQuotaError] = useState("");
   const [isCheckingRepository, setIsCheckingRepository] = useState(false);
   const [pendingPrivateCommitUrl, setPendingPrivateCommitUrl] = useState("");
+  const [audience, setAudience] = useState<AnalysisAudience>("builder");
   const guide = MODE_GUIDES[mode];
   const analysisRemaining = effectiveRemaining(quota?.analysis);
   const isQuotaExhausted = analysisRemaining !== null && analysisRemaining <= 0;
@@ -94,7 +122,8 @@ export default function StartPage() {
         questionLevel: "standard",
         questionTypes: DEFAULT_QUESTION_TYPES,
         questionTargets: "",
-        privateRepoConsent: false
+        privateRepoConsent: false,
+        audience
       });
       router.push("/setup");
       return;
@@ -125,7 +154,7 @@ export default function StartPage() {
   function startCommitAnalysis(commitUrl: string, privateRepoConsent = false) {
     track("commit_submitted", { source: "start" });
     const consent = privateRepoConsent ? "&privateRepoConsent=1" : "";
-    router.push(`/commit/analyzing?url=${encodeURIComponent(commitUrl)}${consent}`);
+    router.push(`/commit/analyzing?url=${encodeURIComponent(commitUrl)}${consent}&audience=${audience}`);
   }
 
   function selectMode(nextMode: StartMode) {
@@ -182,6 +211,30 @@ export default function StartPage() {
               />
             </div>
             {mode === "commit" ? <CommitUrlHelp /> : <ProjectModeHelp />}
+            <fieldset className="audience-control">
+              <legend>리포트 목적</legend>
+              <p className="audience-control__description">지금 코드 이해도를 확인하려는 이유를 선택하세요.</p>
+              <div className="audience-card-grid">
+                {AUDIENCE_OPTIONS.map((option) => (
+                  <label
+                    className={audience === option.value ? "audience-card is-selected" : "audience-card"}
+                    key={option.value}
+                  >
+                    <input
+                      type="radio"
+                      name="audience"
+                      value={option.value}
+                      checked={audience === option.value}
+                      onChange={() => setAudience(option.value)}
+                    />
+                    <span className="audience-card__label">{option.label}</span>
+                    <strong>{option.title}</strong>
+                    <small>{option.description}</small>
+                    <span className="audience-card__check" aria-hidden="true">✓</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <QuotaNotice quota={quota} error={quotaError} />
             <p className="data-disclosure">
               코드 일부와 답변은 AI 분석에 사용될 수 있으며, 민감 파일과 secret-like 값은 제외하거나 마스킹합니다.

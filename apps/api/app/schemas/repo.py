@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 
 AnalysisFocus = Literal["balanced", "frontend", "backend"]
+AnalysisAudience = Literal["builder", "interview", "review"]
 QuestionLevel = Literal["basic", "standard", "deep"]
 QuestionType = Literal["구조 이해", "요청 흐름", "데이터 흐름", "변경 영향도", "면접형"]
 
@@ -15,6 +16,7 @@ class AnalyzeRepoRequest(BaseModel):
     questionLevel: QuestionLevel | None = None
     questionTypes: list[QuestionType] | None = None
     questionTargets: list[str] | str | None = None
+    audience: AnalysisAudience = "builder"
 
 
 class AiUsage(BaseModel):
@@ -74,6 +76,7 @@ class RepoAnalysisResult(BaseModel):
     questionLevel: QuestionLevel
     questionTypes: list[QuestionType]
     questionTargets: list[str]
+    audience: AnalysisAudience = "builder"
     ai: AiUsage
     report: ProjectReport
     questions: list[UnderstandingQuestion]

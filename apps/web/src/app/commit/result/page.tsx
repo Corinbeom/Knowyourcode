@@ -6,7 +6,7 @@ import { track } from "@vercel/analytics";
 import { TallyFeedbackButton } from "@/app/tally-feedback-button";
 import { loadCommitAnalysisResult, loadCommitQuizSession } from "@/lib/analysis-session";
 import { averageDisplayScore, displayScore, scoreLevel } from "@/lib/evaluation-display";
-import type { CommitAnalysisResult, QuizAnswer, QuizEvaluationResult, QuestionEvaluation } from "@/lib/types";
+import type { AnalysisAudience, CommitAnalysisResult, QuizAnswer, QuizEvaluationResult, QuestionEvaluation } from "@/lib/types";
 
 export default function CommitResultPage() {
   const router = useRouter();
@@ -77,6 +77,7 @@ export default function CommitResultPage() {
           </div>
         </section>
 
+        <LearningAction analysis={analysis} evaluation={evaluation} />
         <CommitReportView analysis={analysis} />
         <CommitQuizResultView analysis={analysis} evaluation={evaluation} answerMap={answerMap} />
         <FeedbackCta />
@@ -85,11 +86,34 @@ export default function CommitResultPage() {
   );
 }
 
+function LearningAction({ analysis, evaluation }: { analysis: CommitAnalysisResult; evaluation: QuizEvaluationResult }) {
+  const audience = analysis.audience ?? "builder";
+  const weakest = findWeakestQuestion(analysis, evaluation);
+  return (
+    <section className="learning-action">
+      <div>
+        <p className="section-label">다음 행동</p>
+        <h2>{audience === "interview" ? "이번 변경의 의도와 선택을 1분 안에 설명해보세요." : audience === "review" ? "영향 범위와 테스트 공백을 다시 확인해보세요." : weakest ? `${weakest.type} 관점에서 다음 수정 경로를 다시 확인해보세요.` : "변경 근거를 한 번 더 점검해보세요."}</h2>
+        <p>{evaluation.weaknesses[0] ?? "변경 의도, 영향 범위, 테스트 계획을 하나의 흐름으로 설명해보세요."}</p>
+      </div>
+      <div className="learning-action__file">
+        <span>먼저 볼 변경</span>
+        <strong>{evaluation.reviewFiles[0] ?? analysis.report.changedFiles[0]?.path ?? "관련 변경 코드"}</strong>
+      </div>
+    </section>
+  );
+}
+
 function CommitReportView({ analysis }: { analysis: CommitAnalysisResult }) {
   const { report } = analysis;
 
   return (
-    <section className="report">
+    <details className="report report-context">
+      <summary>
+        <span>커밋 컨텍스트</span>
+        <strong>변경 의도와 영향 범위 보기</strong>
+      </summary>
+      <div className="report-context__body">
       <div className="report__header">
         <div>
           <p className="section-label">커밋 리포트</p>
@@ -125,7 +149,8 @@ function CommitReportView({ analysis }: { analysis: CommitAnalysisResult }) {
           </article>
         ))}
       </div>
-    </section>
+      </div>
+    </details>
   );
 }
 
@@ -167,14 +192,7 @@ function CommitQuizResultView({
         <InfoBlock title="보완할 부분" items={evaluation.weaknesses} />
         <InfoBlock title="다시 볼 파일" items={evaluation.reviewFiles} />
       </div>
-      <div className="question-score-nav" aria-label="문항별 점수">
-        {evaluation.questionEvaluations.map((item, index) => (
-          <button key={item.questionId} type="button" className={index === selectedIndex ? "is-active" : ""} onClick={() => setSelectedIndex(index)}>
-            <span>Q{index + 1}</span>
-            <strong>{isInvalidEvaluation(item) ? "제외" : scoreLevel(displayScore(item.score, questionScores)).shortLabel}</strong>
-          </button>
-        ))}
-      </div>
+      <p className="question-review-progress">문항 {selectedIndex + 1} / {questionCount}</p>
       <div className="question-result-shell">
         <button className="question-arrow" type="button" onClick={() => moveQuestion(-1)} aria-label="이전 문항">
           &lt;
@@ -219,9 +237,7 @@ function QuestionResultCard({
           <span>{index + 1}. {type}</span>
           <h4>{question}</h4>
         </div>
-        <div className="question-result-card__score">
-          <strong>{invalid ? "평가 제외" : level.label}</strong>
-        </div>
+        <span className={invalid ? "question-result-card__status is-muted" : "question-result-card__status"}>{invalid ? "평가 제외" : level.label}</span>
       </div>
       {invalid ? <p className="notice">{evaluation.invalidReason || "문항 근거가 유효하지 않아 평균에서 제외했습니다."}</p> : null}
       <div className="answer-review">

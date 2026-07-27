@@ -1,4 +1,4 @@
-import type { AnalysisFocus, AnalysisResult, CommitAnalysisResult, QuestionLevel, QuestionType, QuizAnswer, QuizEvaluationResult } from "./types";
+import type { AnalysisAudience, AnalysisFocus, AnalysisResult, CommitAnalysisResult, QuestionLevel, QuestionType, QuizAnswer, QuizEvaluationResult } from "./types";
 
 export type AnalysisSetup = {
   url: string;
@@ -7,6 +7,7 @@ export type AnalysisSetup = {
   questionTypes: QuestionType[];
   questionTargets: string;
   privateRepoConsent: boolean;
+  audience: AnalysisAudience;
 };
 
 export type QuizSession = {

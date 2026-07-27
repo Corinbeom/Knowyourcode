@@ -73,7 +73,8 @@ export default function AnalyzingPage() {
           questionLevel: setup?.questionLevel,
           questionTypes: setup?.questionTypes,
           questionTargets: setup?.questionTargets,
-          privateRepoConsent: privateRepoConsent || setup?.privateRepoConsent === true
+          privateRepoConsent: privateRepoConsent || setup?.privateRepoConsent === true,
+          audience: setup?.audience ?? "builder"
         })
       });
       const data = await response.json();
