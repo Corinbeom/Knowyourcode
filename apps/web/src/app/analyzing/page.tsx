@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { signIn } from "next-auth/react";
 import { track } from "@vercel/analytics";
 import { loadAnalysisSetup, saveAnalysisResult, type AnalysisSetup } from "@/lib/analysis-session";
 import { repoAnalysisTitle } from "@/lib/analysis-display";
@@ -10,7 +11,7 @@ const ANALYSIS_STEPS = [
   {
     title: "저장소 구조 읽는 중",
     meta: "GitHub ZIP · file tree",
-    description: "public repository에서 분석 가능한 파일 목록을 가져옵니다."
+    description: "GitHub repository에서 분석 가능한 파일 목록을 가져옵니다."
   },
   {
     title: "분석 대상 파일 고르는 중",
@@ -41,6 +42,9 @@ export default function AnalyzingPage() {
   const [activeStep, setActiveStep] = useState(0);
   const [isComplete, setIsComplete] = useState(false);
   const [error, setError] = useState("");
+  const [privateRepoConsent, setPrivateRepoConsent] = useState(false);
+  const [consentRequired, setConsentRequired] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
     const stored = loadAnalysisSetup();
@@ -68,12 +72,23 @@ export default function AnalyzingPage() {
           focus: setup?.focus,
           questionLevel: setup?.questionLevel,
           questionTypes: setup?.questionTypes,
-          questionTargets: setup?.questionTargets
+          questionTargets: setup?.questionTargets,
+          privateRepoConsent: privateRepoConsent || setup?.privateRepoConsent === true
         })
       });
       const data = await response.json();
 
       if (!response.ok) {
+        if (data.code === "GITHUB_REAUTH_REQUIRED") {
+          window.clearInterval(interval);
+          await signIn("github", { callbackUrl: window.location.href });
+          return;
+        }
+        if (data.code === "PRIVATE_REPO_CONSENT_REQUIRED") {
+          setConsentRequired(true);
+          window.clearInterval(interval);
+          return;
+        }
         setError(data.error ?? "분석에 실패했습니다.");
         window.clearInterval(interval);
         return;
@@ -98,7 +113,14 @@ export default function AnalyzingPage() {
     });
 
     return () => window.clearInterval(interval);
-  }, [router, setup]);
+  }, [privateRepoConsent, retryKey, router, setup]);
+
+  function acceptPrivateRepoConsent() {
+    setPrivateRepoConsent(true);
+    setConsentRequired(false);
+    startedRef.current = false;
+    setRetryKey((value) => value + 1);
+  }
 
   if (!setup) return null;
 
@@ -123,6 +145,7 @@ export default function AnalyzingPage() {
           </div>
         </div>
         <AnalysisProgress activeStep={activeStep} isComplete={isComplete} isError={Boolean(error)} />
+        {consentRequired ? <PrivateRepoConsent onAccept={acceptPrivateRepoConsent} /> : null}
         {error ? (
           <div className="analysis-error">
             <p className="error">{error}</p>
@@ -138,6 +161,19 @@ export default function AnalyzingPage() {
         ) : null}
       </section>
     </main>
+  );
+}
+
+function PrivateRepoConsent({ onAccept }: { onAccept: () => void }) {
+  return (
+    <div className="private-consent-backdrop" role="presentation">
+      <section className="private-consent-dialog" role="dialog" aria-modal="true" aria-labelledby="private-consent-title">
+        <p className="section-label">Private repository</p>
+        <h2 id="private-consent-title">비공개 코드를 분석할까요?</h2>
+        <p>선택된 코드 조각과 답변은 분석을 위해 LLM provider로 전송될 수 있습니다. 민감 파일과 secret-like 값은 제외하거나 마스킹하며, 코드와 분석 결과를 서버 DB에 저장하지 않습니다.</p>
+        <button className="primary-button" type="button" onClick={onAccept}>동의하고 분석 시작 →</button>
+      </section>
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { generateAnalysis } from "@/lib/ai";
-import { fetchRepoFiles, parseGitHubUrl } from "@/lib/github";
+import { fetchGitHubRepoMetadata, fetchRepoFiles, parseGitHubUrl } from "@/lib/github";
 import { authErrorResponse, requireBackendAuth, type BackendAuth } from "@/lib/backend-auth";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { buildFallbackAnalysis, buildStaticContext } from "@/lib/repo-analysis";
@@ -24,12 +24,13 @@ export async function POST(request: Request) {
       questionLevel?: QuestionLevel;
       questionTypes?: QuestionType[];
       questionTargets?: string[] | string;
+      privateRepoConsent?: boolean;
     };
     if (!body.url) {
       return NextResponse.json({ error: "GitHub URL을 입력해주세요." }, { status: 400 });
     }
 
-    const backendAuth = await getBackendAuth();
+    const backendAuth = await getBackendAuth(request);
     if (backendAuth instanceof Response) return backendAuth;
 
     const focus = normalizeFocus(body.focus);
@@ -43,7 +44,8 @@ export async function POST(request: Request) {
         focus,
         questionLevel,
         questionTypes,
-        questionTargets
+        questionTargets,
+        privateRepoConsent: body.privateRepoConsent === true
       },
       backendAuth
     );
@@ -56,7 +58,11 @@ export async function POST(request: Request) {
     if (rateLimit.response) return rateLimit.response;
 
     const repo = parseGitHubUrl(body.url);
-    const files = await fetchRepoFiles(repo);
+    const metadata = await fetchGitHubRepoMetadata(repo, backendAuth.githubAccessToken!);
+    if (metadata.private && body.privateRepoConsent !== true) {
+      return NextResponse.json({ error: "프라이빗 저장소 코드의 AI 전송 안내에 동의해주세요.", code: "PRIVATE_REPO_CONSENT_REQUIRED" }, { status: 428 });
+    }
+    const files = await fetchRepoFiles(repo, backendAuth.githubAccessToken);
 
     if (!files.length) {
       return NextResponse.json(
@@ -136,6 +142,7 @@ async function proxyAnalyzeRepo(
     questionLevel: QuestionLevel;
     questionTypes: QuestionType[];
     questionTargets: string[];
+    privateRepoConsent: boolean;
   },
   backendAuth: BackendAuth
 ): Promise<NextResponse | null> {
@@ -152,8 +159,10 @@ async function proxyAnalyzeRepo(
 
   if (!response.ok) {
     captureBackendResponseError("/api/analyze", "project", response.status);
-    const message = typeof data.detail === "string" ? data.detail : data.error ?? "분석 중 오류가 발생했습니다.";
-    return NextResponse.json({ error: message }, { status: response.status });
+    const detail = data.detail as { message?: unknown; code?: unknown } | string | undefined;
+    const message = typeof detail === "string" ? detail : typeof detail?.message === "string" ? detail.message : data.error ?? "분석 중 오류가 발생했습니다.";
+    const code = typeof data.code === "string" ? data.code : typeof detail === "object" && typeof detail?.code === "string" ? detail.code : undefined;
+    return NextResponse.json({ error: message, ...(code ? { code } : {}) }, { status: response.status });
   }
 
   return NextResponse.json({
@@ -163,9 +172,9 @@ async function proxyAnalyzeRepo(
   });
 }
 
-async function getBackendAuth(): Promise<BackendAuth | Response> {
+async function getBackendAuth(request: Request): Promise<BackendAuth | Response> {
   try {
-    return await requireBackendAuth();
+    return await requireBackendAuth(request, { requireGitHubToken: true });
   } catch (error) {
     return authErrorResponse(error) ?? NextResponse.json({ error: "인증 처리 중 오류가 발생했습니다." }, { status: 500 });
   }

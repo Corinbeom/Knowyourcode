@@ -140,7 +140,7 @@ export default function Home() {
               </a>
             </div>
             <div className="hero__meta">
-              <span>· Public repository 지원</span>
+              <span>· Public / Private repository 지원</span>
               <span>· Repo / Commit Mode 지원</span>
               <span>· 모드별 2~5개 질문</span>
               <span>· 코드 근거 피드백</span>
@@ -365,7 +365,7 @@ function JsonLd() {
             name: "어떤 GitHub URL을 분석할 수 있나요?",
             acceptedAnswer: {
               "@type": "Answer",
-              text: "공개 GitHub repository URL과 공개 commit URL을 분석할 수 있습니다."
+              text: "접근 권한이 있는 GitHub repository URL과 commit URL을 분석할 수 있습니다. private repository는 GitHub 권한과 분석별 동의가 필요합니다."
             }
           },
           {

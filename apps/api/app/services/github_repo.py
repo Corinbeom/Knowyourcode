@@ -26,7 +26,7 @@ MAX_REPO_ZIP_BYTES = int(os.getenv("MAX_REPO_ZIP_BYTES", "50000000"))
 def parse_github_repo_url(raw: str) -> dict:
     parsed = urlparse(raw.strip())
     if parsed.netloc != "github.com":
-        raise ValueError("github.com public repository URL만 지원합니다.")
+        raise ValueError("github.com repository URL만 지원합니다.")
 
     parts = [part for part in parsed.path.split("/") if part]
     if len(parts) < 2:
@@ -37,10 +37,32 @@ def parse_github_repo_url(raw: str) -> dict:
     return {"owner": owner, "repo": repo, "url": f"https://github.com/{owner}/{repo}"}
 
 
-def fetch_repo_files(repo: dict) -> list[dict]:
+def fetch_repo_metadata(repo: dict, access_token: str | None) -> dict:
+    request = Request(
+        f"https://api.github.com/repos/{repo['owner']}/{repo['repo']}",
+        headers=github_headers(access_token),
+        method="GET",
+    )
+    try:
+        with urlopen(request, timeout=20, context=SSL_CONTEXT) as response:
+            import json
+            data = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        if exc.code == 404:
+            raise ValueError("저장소를 찾을 수 없거나 접근 권한이 없습니다.") from exc
+        if exc.code == 403:
+            sso = exc.headers.get("X-GitHub-SSO", "") if exc.headers else ""
+            if "required" in sso:
+                raise ValueError("조직 SSO 승인이 필요합니다. GitHub에서 KnowYourCode 접근을 승인한 뒤 다시 시도해주세요.") from exc
+            raise ValueError("GitHub API 호출 제한에 도달했거나 저장소 접근 권한이 없습니다.") from exc
+        raise ValueError(f"GitHub 저장소 정보를 가져오지 못했습니다. ({exc.code})") from exc
+    return {"private": data.get("private") is True}
+
+
+def fetch_repo_files(repo: dict, access_token: str | None = None) -> list[dict]:
     request = Request(
         f"https://api.github.com/repos/{repo['owner']}/{repo['repo']}/zipball",
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "KnowYourCode-MVP"},
+        headers=github_headers(access_token),
         method="GET",
     )
 
@@ -52,7 +74,7 @@ def fetch_repo_files(repo: dict) -> list[dict]:
             archive = response.read(MAX_REPO_ZIP_BYTES + 1)
     except HTTPError as exc:
         if exc.code == 404:
-            raise ValueError("저장소를 찾을 수 없거나 public repository가 아닙니다.") from exc
+            raise ValueError("저장소를 찾을 수 없거나 접근 권한이 없습니다.") from exc
         if exc.code == 403:
             raise ValueError("GitHub API 호출 제한에 도달했습니다. 잠시 후 다시 시도해주세요.") from exc
         raise ValueError(f"GitHub 저장소를 가져오지 못했습니다. ({exc.code})") from exc
@@ -107,3 +129,11 @@ def format_bytes(value: int) -> str:
     if value >= 1_000:
         return f"{value / 1_000:.0f}KB"
     return f"{value}B"
+
+
+def github_headers(access_token: str | None) -> dict[str, str]:
+    return {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "KnowYourCode-MVP",
+        **({"Authorization": f"Bearer {access_token}"} if access_token else {}),
+    }

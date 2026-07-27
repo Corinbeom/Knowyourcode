@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from app.services.redaction import redact_secrets
+from app.services.github_repo import github_headers
 
 try:
     import certifi
@@ -35,7 +36,7 @@ def parse_github_commit_url(raw_url: str) -> CommitInput:
         raise ValueError("올바른 GitHub commit URL을 입력해주세요.") from exc
 
     if parsed.netloc != "github.com":
-        raise ValueError("github.com public commit URL만 지원합니다.")
+        raise ValueError("github.com commit URL만 지원합니다.")
 
     parts = [part for part in parsed.path.split("/") if part]
     owner = parts[0] if len(parts) > 0 else ""
@@ -55,14 +56,11 @@ def parse_github_commit_url(raw_url: str) -> CommitInput:
     )
 
 
-def fetch_commit_changes(commit_input: CommitInput) -> dict:
+def fetch_commit_changes(commit_input: CommitInput, access_token: str | None = None) -> dict:
     api_url = f"https://api.github.com/repos/{commit_input.owner}/{commit_input.repo}/commits/{commit_input.sha}"
     request = Request(
         api_url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "KnowYourCode-MVP",
-        },
+        headers=github_headers(access_token),
     )
 
     try:
@@ -70,7 +68,7 @@ def fetch_commit_changes(commit_input: CommitInput) -> dict:
             data = json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
         if exc.code == 404:
-            raise ValueError("커밋을 찾을 수 없거나 public repository가 아닙니다.") from exc
+            raise ValueError("커밋을 찾을 수 없거나 접근 권한이 없습니다.") from exc
         if exc.code == 403:
             raise ValueError("GitHub API 호출 제한에 도달했습니다. 잠시 후 다시 시도해주세요.") from exc
         raise ValueError(f"GitHub 커밋 정보를 가져오지 못했습니다. ({exc.code})") from exc

@@ -16,7 +16,7 @@ const MODE_GUIDES = {
     title: "전체 프로젝트 구조를 이해하고 있는지 확인합니다.",
     description: "저장소 전체를 분석해 요청 흐름, 데이터 흐름, 변경 영향도 질문을 생성합니다.",
     placeholder: "https://github.com/username/project",
-    inputLabel: "Public GitHub repository URL",
+    inputLabel: "GitHub repository URL",
     button: "프로젝트 테스트 시작 →"
   },
   commit: {
@@ -24,7 +24,7 @@ const MODE_GUIDES = {
     title: "이번 변경을 설명할 수 있는지 확인합니다.",
     description: "특정 커밋 diff를 분석해 변경 의도, 영향 범위, 테스트 리스크 질문을 생성합니다.",
     placeholder: "https://github.com/username/project/commit/abc123",
-    inputLabel: "Public GitHub commit URL",
+    inputLabel: "GitHub commit URL",
     button: "커밋 테스트 시작 →"
   }
 } satisfies Record<StartMode, {
@@ -43,6 +43,8 @@ export default function StartPage() {
   const [url, setUrl] = useState("");
   const [quota, setQuota] = useState<QuotaStatus | null>(null);
   const [quotaError, setQuotaError] = useState("");
+  const [isCheckingRepository, setIsCheckingRepository] = useState(false);
+  const [pendingPrivateCommitUrl, setPendingPrivateCommitUrl] = useState("");
   const guide = MODE_GUIDES[mode];
   const analysisRemaining = effectiveRemaining(quota?.analysis);
   const isQuotaExhausted = analysisRemaining !== null && analysisRemaining <= 0;
@@ -72,7 +74,7 @@ export default function StartPage() {
     };
   }, [session?.user?.githubId]);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmedUrl = url.trim();
     if (!trimmedUrl) return;
@@ -84,21 +86,46 @@ export default function StartPage() {
     }
     if (isQuotaExhausted) return;
 
-    if (mode === "commit") {
-      track("commit_submitted", { source: "start" });
-      router.push(`/commit/analyzing?url=${encodeURIComponent(trimmedUrl)}`);
+    if (mode === "project") {
+      track("repo_submitted", { source: "start" });
+      saveAnalysisSetup({
+        url: trimmedUrl,
+        focus: "balanced",
+        questionLevel: "standard",
+        questionTypes: DEFAULT_QUESTION_TYPES,
+        questionTargets: "",
+        privateRepoConsent: false
+      });
+      router.push("/setup");
       return;
     }
 
-    track("repo_submitted", { source: "start" });
-    saveAnalysisSetup({
-      url: trimmedUrl,
-      focus: "balanced",
-      questionLevel: "standard",
-      questionTypes: DEFAULT_QUESTION_TYPES,
-      questionTargets: ""
-    });
-    router.push("/setup");
+    setIsCheckingRepository(true);
+    try {
+      const response = await fetch("/api/repository-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: trimmedUrl, mode })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "저장소 접근 권한을 확인하지 못했습니다.");
+
+      if (data.private === true) {
+        setPendingPrivateCommitUrl(trimmedUrl);
+        return;
+      }
+      startCommitAnalysis(trimmedUrl);
+    } catch (error) {
+      setQuotaError(error instanceof Error ? error.message : "저장소 접근 권한을 확인하지 못했습니다.");
+    } finally {
+      setIsCheckingRepository(false);
+    }
+  }
+
+  function startCommitAnalysis(commitUrl: string, privateRepoConsent = false) {
+    track("commit_submitted", { source: "start" });
+    const consent = privateRepoConsent ? "&privateRepoConsent=1" : "";
+    router.push(`/commit/analyzing?url=${encodeURIComponent(commitUrl)}${consent}`);
   }
 
   function selectMode(nextMode: StartMode) {
@@ -157,15 +184,32 @@ export default function StartPage() {
             {mode === "commit" ? <CommitUrlHelp /> : <ProjectModeHelp />}
             <QuotaNotice quota={quota} error={quotaError} />
             <p className="data-disclosure">
-              공개 코드 일부와 답변은 AI 분석에 사용될 수 있으며, 민감 파일과 secret-like 값은 제외하거나 마스킹합니다.
+              코드 일부와 답변은 AI 분석에 사용될 수 있으며, 민감 파일과 secret-like 값은 제외하거나 마스킹합니다.
             </p>
-            <button className="primary-button" type="submit" disabled={!url.trim() || isQuotaExhausted}>
-              {isQuotaExhausted ? "오늘 분석 가능 횟수를 모두 사용했습니다" : status === "authenticated" ? guide.button : "GitHub 로그인 후 시작 →"}
+            <button className="primary-button" type="submit" disabled={!url.trim() || isQuotaExhausted || isCheckingRepository}>
+              {isCheckingRepository ? "저장소 접근 확인 중..." : isQuotaExhausted ? "오늘 분석 가능 횟수를 모두 사용했습니다" : status === "authenticated" ? guide.button : "GitHub 로그인 후 시작 →"}
             </button>
           </form>
         </div>
       </section>
+      {pendingPrivateCommitUrl ? <PrivateCommitConsent onAccept={() => startCommitAnalysis(pendingPrivateCommitUrl, true)} onCancel={() => setPendingPrivateCommitUrl("")} /> : null}
     </main>
+  );
+}
+
+function PrivateCommitConsent({ onAccept, onCancel }: { onAccept: () => void; onCancel: () => void }) {
+  return (
+    <div className="private-consent-backdrop" role="presentation">
+      <section className="private-consent-dialog" role="dialog" aria-modal="true" aria-labelledby="private-commit-consent-title">
+        <p className="section-label">Private repository</p>
+        <h2 id="private-commit-consent-title">비공개 커밋을 분석할까요?</h2>
+        <p>변경 코드와 답변은 분석을 위해 LLM provider로 전송될 수 있습니다. 민감 파일과 secret-like 값은 제외하거나 마스킹하며, 코드와 분석 결과를 서버 DB에 저장하지 않습니다.</p>
+        <div className="private-consent-actions">
+          <button className="secondary-button" type="button" onClick={onCancel}>취소</button>
+          <button className="primary-button" type="button" onClick={onAccept}>동의하고 분석 시작 →</button>
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -174,11 +218,11 @@ function SecurityOnboarding() {
     <section className="security-onboarding" aria-label="분석 전 보안 안내">
       <p className="section-label">분석 전 알아두기</p>
       <ul>
-        <li>공개 GitHub repository와 commit만 분석합니다.</li>
+        <li>접근 권한이 있는 public/private GitHub repository와 commit을 분석합니다.</li>
         <li>코드 조각과 답변은 AI 분석/평가를 위해 LLM provider로 전송될 수 있습니다.</li>
         <li>민감 파일과 token-like 값은 분석 전에 제외하거나 [REDACTED]로 마스킹합니다.</li>
         <li>분석 결과와 답변은 서버 DB에 저장하지 않고 현재 브라우저 세션에 임시 보관합니다.</li>
-        <li>GitHub 로그인은 사용자 식별과 사용량 제한 용도이며 private repository를 읽지 않습니다.</li>
+        <li>private repository 분석 시 GitHub 권한과 코드의 AI 전송 안내 동의를 별도로 확인합니다.</li>
       </ul>
     </section>
   );
@@ -227,7 +271,7 @@ function ProjectModeHelp() {
     <div className="start-help">
       <strong>Project Mode는 이렇게 진행됩니다.</strong>
       <ol>
-        <li>public repository URL을 입력합니다.</li>
+        <li>분석 권한이 있는 GitHub repository URL을 입력합니다.</li>
         <li>분석 관점, 난이도, 질문 유형을 선택합니다.</li>
         <li>질문에 답변하면 코드 근거 기반 리포트를 확인합니다.</li>
       </ol>

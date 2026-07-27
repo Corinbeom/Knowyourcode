@@ -29,7 +29,7 @@ const SECRET_ASSIGNMENT_PATTERN = new RegExp(
   "gim"
 );
 const KNOWN_SECRET_VALUE_PATTERN =
-  /\b(?:ghp_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|AKIA[0-9A-Z]{16})\b/g;
+  /\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{20,}|xox[baprs]-[A-Za-z0-9-]{20,}|AKIA[0-9A-Z]{16})\b/g;
 
 export function isSensitiveFilePath(path: string): boolean {
   const fileName = path.split("/").at(-1) ?? path;

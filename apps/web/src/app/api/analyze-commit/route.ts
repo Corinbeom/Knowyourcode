@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { generateCommitAnalysis } from "@/lib/ai";
 import { buildCommitStaticContext, buildFallbackCommitAnalysis } from "@/lib/commit-analysis";
-import { fetchCommitChanges, parseGitHubCommitUrl } from "@/lib/github";
+import { fetchCommitChanges, fetchGitHubRepoMetadata, parseGitHubCommitUrl } from "@/lib/github";
 import { authErrorResponse, requireBackendAuth, type BackendAuth } from "@/lib/backend-auth";
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { captureBackendResponseError, captureRouteError } from "@/lib/sentry";
@@ -15,15 +15,15 @@ export async function POST(request: Request) {
     const configError = webRuntimeConfigErrorResponse();
     if (configError) return configError;
 
-    const body = (await request.json()) as { url?: string };
+    const body = (await request.json()) as { url?: string; privateRepoConsent?: boolean };
     if (!body.url) {
       return NextResponse.json({ error: "GitHub commit URL을 입력해주세요." }, { status: 400 });
     }
 
-    const backendAuth = await getBackendAuth();
+    const backendAuth = await getBackendAuth(request);
     if (backendAuth instanceof Response) return backendAuth;
 
-    const proxied = await proxyAnalyzeCommit(body.url, backendAuth);
+    const proxied = await proxyAnalyzeCommit(body.url, body.privateRepoConsent === true, backendAuth);
     if (proxied) return proxied;
 
     const rateLimit = consumeRateLimit(request, {
@@ -33,7 +33,11 @@ export async function POST(request: Request) {
     if (rateLimit.response) return rateLimit.response;
 
     const commitInput = parseGitHubCommitUrl(body.url);
-    const commitChanges = await fetchCommitChanges(commitInput);
+    const metadata = await fetchGitHubRepoMetadata(commitInput, backendAuth.githubAccessToken!);
+    if (metadata.private && body.privateRepoConsent !== true) {
+      return NextResponse.json({ error: "프라이빗 저장소 코드의 AI 전송 안내에 동의해주세요.", code: "PRIVATE_REPO_CONSENT_REQUIRED" }, { status: 428 });
+    }
+    const commitChanges = await fetchCommitChanges(commitInput, backendAuth.githubAccessToken);
 
     if (!commitChanges.files.length) {
       return NextResponse.json(
@@ -69,22 +73,24 @@ export async function POST(request: Request) {
   }
 }
 
-async function proxyAnalyzeCommit(url: string, backendAuth: BackendAuth): Promise<NextResponse | null> {
+async function proxyAnalyzeCommit(url: string, privateRepoConsent: boolean, backendAuth: BackendAuth): Promise<NextResponse | null> {
   const backendUrl = backendApiUrl();
   if (!backendUrl) return null;
 
   const response = await fetch(`${backendUrl}/analyze-commit`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...backendAuth.headers },
-    body: JSON.stringify({ url }),
+    body: JSON.stringify({ url, privateRepoConsent }),
     cache: "no-store"
   });
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
     captureBackendResponseError("/api/analyze-commit", "commit", response.status);
-    const message = typeof data.detail === "string" ? data.detail : data.error ?? "커밋 분석 중 오류가 발생했습니다.";
-    return NextResponse.json({ error: message }, { status: response.status });
+    const detail = data.detail as { message?: unknown; code?: unknown } | string | undefined;
+    const message = typeof detail === "string" ? detail : typeof detail?.message === "string" ? detail.message : data.error ?? "커밋 분석 중 오류가 발생했습니다.";
+    const code = typeof data.code === "string" ? data.code : typeof detail === "object" && typeof detail?.code === "string" ? detail.code : undefined;
+    return NextResponse.json({ error: message, ...(code ? { code } : {}) }, { status: response.status });
   }
 
   return NextResponse.json({
@@ -93,9 +99,9 @@ async function proxyAnalyzeCommit(url: string, backendAuth: BackendAuth): Promis
   });
 }
 
-async function getBackendAuth(): Promise<BackendAuth | Response> {
+async function getBackendAuth(request: Request): Promise<BackendAuth | Response> {
   try {
-    return await requireBackendAuth();
+    return await requireBackendAuth(request, { requireGitHubToken: true });
   } catch (error) {
     return authErrorResponse(error) ?? NextResponse.json({ error: "인증 처리 중 오류가 발생했습니다." }, { status: 500 });
   }

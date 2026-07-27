@@ -83,7 +83,7 @@ export function parseGitHubUrl(input: string): RepoInfo {
   }
 
   if (url.hostname !== "github.com") {
-    throw new Error("github.com public repository URL만 지원합니다.");
+    throw new Error("github.com repository URL만 지원합니다.");
   }
 
   const [owner, repoWithSuffix] = url.pathname.split("/").filter(Boolean);
@@ -106,7 +106,7 @@ export function parseGitHubCommitUrl(input: string): Pick<CommitInfo, "owner" | 
   }
 
   if (url.hostname !== "github.com") {
-    throw new Error("github.com public commit URL만 지원합니다.");
+    throw new Error("github.com commit URL만 지원합니다.");
   }
 
   const [owner, repoWithSuffix, segment, sha] = url.pathname.split("/").filter(Boolean);
@@ -125,17 +125,33 @@ export function parseGitHubCommitUrl(input: string): Pick<CommitInfo, "owner" | 
   };
 }
 
-export async function fetchRepoFiles(repo: RepoInfo): Promise<SourceFile[]> {
+export type GitHubRepoMetadata = { private: boolean };
+
+export async function fetchGitHubRepoMetadata(repo: Pick<RepoInfo, "owner" | "repo">, accessToken: string): Promise<GitHubRepoMetadata> {
+  const response = await fetch(`https://api.github.com/repos/${repo.owner}/${repo.repo}`, {
+    headers: githubHeaders(accessToken),
+    cache: "no-store"
+  });
+  if (response.status === 404) {
+    throw new Error("저장소를 찾을 수 없거나 접근 권한이 없습니다.");
+  }
+  if (response.status === 403) {
+    const ssoUrl = response.headers.get("x-github-sso")?.match(/url=([^;]+)/)?.[1];
+    throw new Error(ssoUrl ? `조직 SSO 승인이 필요합니다. GitHub에서 접근을 승인한 뒤 다시 시도해주세요. (${ssoUrl})` : "GitHub API 호출 제한에 도달했거나 저장소 접근 권한이 없습니다.");
+  }
+  if (!response.ok) throw new Error(`GitHub 저장소 정보를 가져오지 못했습니다. (${response.status})`);
+  const data = await response.json() as { private?: unknown };
+  return { private: data.private === true };
+}
+
+export async function fetchRepoFiles(repo: RepoInfo, accessToken?: string): Promise<SourceFile[]> {
   const response = await fetch(`https://api.github.com/repos/${repo.owner}/${repo.repo}/zipball`, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      "User-Agent": "KnowYourCode-MVP"
-    },
+    headers: githubHeaders(accessToken),
     cache: "no-store"
   });
 
   if (response.status === 404) {
-    throw new Error("저장소를 찾을 수 없거나 public repository가 아닙니다.");
+    throw new Error("저장소를 찾을 수 없거나 접근 권한이 없습니다.");
   }
 
   if (!response.ok) {
@@ -173,22 +189,19 @@ export async function fetchRepoFiles(repo: RepoInfo): Promise<SourceFile[]> {
     });
 }
 
-export async function fetchCommitChanges(input: Pick<CommitInfo, "owner" | "repo" | "sha" | "shortSha" | "url">): Promise<{
+export async function fetchCommitChanges(input: Pick<CommitInfo, "owner" | "repo" | "sha" | "shortSha" | "url">, accessToken?: string): Promise<{
   commit: CommitInfo;
   files: CommitFileChange[];
   totalAdditions: number;
   totalDeletions: number;
 }> {
   const response = await fetch(`https://api.github.com/repos/${input.owner}/${input.repo}/commits/${input.sha}`, {
-    headers: {
-      Accept: "application/vnd.github+json",
-      "User-Agent": "KnowYourCode-MVP"
-    },
+    headers: githubHeaders(accessToken),
     cache: "no-store"
   });
 
   if (response.status === 404) {
-    throw new Error("커밋을 찾을 수 없거나 public repository가 아닙니다.");
+    throw new Error("커밋을 찾을 수 없거나 접근 권한이 없습니다.");
   }
 
   if (response.status === 403) {
@@ -238,6 +251,14 @@ export async function fetchCommitChanges(input: Pick<CommitInfo, "owner" | "repo
     files,
     totalAdditions: files.reduce((sum, file) => sum + file.additions, 0),
     totalDeletions: files.reduce((sum, file) => sum + file.deletions, 0)
+  };
+}
+
+function githubHeaders(accessToken?: string): HeadersInit {
+  return {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "KnowYourCode-MVP",
+    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
   };
 }
 

@@ -10,6 +10,7 @@ QuestionType = Literal["구조 이해", "요청 흐름", "데이터 흐름", "�
 
 class AnalyzeRepoRequest(BaseModel):
     url: str
+    privateRepoConsent: bool = False
     focus: AnalysisFocus | None = None
     questionLevel: QuestionLevel | None = None
     questionTypes: list[QuestionType] | None = None

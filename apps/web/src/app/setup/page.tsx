@@ -20,6 +20,9 @@ export default function SetupPage() {
   const [quota, setQuota] = useState<QuotaStatus | null>(null);
   const [quotaError, setQuotaError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isCheckingRepository, setIsCheckingRepository] = useState(false);
+  const [isPrivateRepository, setIsPrivateRepository] = useState(false);
+  const [repositoryError, setRepositoryError] = useState("");
   const analysisRemaining = effectiveRemaining(quota?.analysis);
   const isQuotaExhausted = analysisRemaining !== null && analysisRemaining <= 0;
   const isCheckingAuth = status === "loading";
@@ -58,6 +61,32 @@ export default function SetupPage() {
     };
   }, [session?.user?.githubId]);
 
+  useEffect(() => {
+    if (!setup?.url || !session?.user?.githubId) return;
+    let cancelled = false;
+    setIsCheckingRepository(true);
+    fetch("/api/repository-access", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: setup.url, mode: "project" })
+    })
+      .then(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error ?? "저장소 접근 권한을 확인하지 못했습니다.");
+        if (!cancelled) {
+          setIsPrivateRepository(data.private === true);
+          setRepositoryError("");
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) setRepositoryError(error instanceof Error ? error.message : "저장소 접근 권한을 확인하지 못했습니다.");
+      })
+      .finally(() => {
+        if (!cancelled) setIsCheckingRepository(false);
+      });
+    return () => { cancelled = true; };
+  }, [session?.user?.githubId, setup?.url]);
+
   if (!setup) return null;
 
   function updateSetup(next: Partial<AnalysisSetup>) {
@@ -66,7 +95,7 @@ export default function SetupPage() {
   }
 
   function handleAnalyze() {
-    if (isSubmitting || isCheckingAuth) return;
+    if (isSubmitting || isCheckingAuth || isCheckingRepository) return;
     if (!setup?.url) return;
     if (!session?.user?.githubId) {
       setIsSubmitting(true);
@@ -74,6 +103,10 @@ export default function SetupPage() {
       return;
     }
     if (isQuotaExhausted) return;
+    if (isPrivateRepository && !setup.privateRepoConsent) {
+      setRepositoryError("비공개 코드의 AI 분석 안내에 동의해주세요.");
+      return;
+    }
     setIsSubmitting(true);
     saveAnalysisSetup(setup);
     router.push("/analyzing");
@@ -185,15 +218,23 @@ export default function SetupPage() {
         <div className="setup-actions">
           <div className="setup-actions__status">
             <QuotaNotice quota={quota} error={quotaError} />
+            {isCheckingRepository ? <p className="quota-notice">저장소 접근 권한을 확인하고 있습니다.</p> : null}
+            {repositoryError ? <p className="quota-notice is-warning">{repositoryError}</p> : null}
+            {isPrivateRepository ? (
+              <label className="private-repo-consent-check">
+                <input type="checkbox" checked={setup.privateRepoConsent} onChange={(event) => updateSetup({ privateRepoConsent: event.target.checked })} />
+                <span><strong>비공개 저장소 감지됨</strong> · 코드 조각과 답변이 AI provider로 전송될 수 있음을 이해했으며 분석에 동의합니다.</span>
+              </label>
+            ) : null}
             <p className="data-disclosure">
-              분석 시작 시 공개 repo 코드 조각이 AI provider로 전송될 수 있습니다. 민감 파일과 secret-like 값은 먼저 마스킹됩니다.
+              분석 시작 시 코드 조각이 AI provider로 전송될 수 있습니다. 민감 파일과 secret-like 값은 먼저 마스킹됩니다.
             </p>
           </div>
           <button className="secondary-button" type="button" onClick={() => router.push("/")} disabled={isSubmitting}>
             저장소 다시 입력
           </button>
-          <button className="primary-button" type="button" onClick={handleAnalyze} disabled={isQuotaExhausted || isCheckingAuth || isSubmitting}>
-            {buttonLabel({ isQuotaExhausted, isCheckingAuth, isSubmitting, isAuthenticated: status === "authenticated" })}
+          <button className="primary-button" type="button" onClick={handleAnalyze} disabled={isQuotaExhausted || isCheckingAuth || isCheckingRepository || isSubmitting || (isPrivateRepository && !setup.privateRepoConsent)}>
+            {buttonLabel({ isQuotaExhausted, isCheckingAuth: isCheckingAuth || isCheckingRepository, isSubmitting, isAuthenticated: status === "authenticated" })}
           </button>
         </div>
       </section>

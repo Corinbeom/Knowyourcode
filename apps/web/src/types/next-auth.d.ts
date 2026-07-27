@@ -20,5 +20,6 @@ declare module "next-auth/jwt" {
   interface JWT {
     githubId?: string;
     githubLogin?: string;
+    githubAccessToken?: string;
   }
 }

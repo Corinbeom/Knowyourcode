@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 class AnalyzeCommitRequest(BaseModel):
     url: str
+    privateRepoConsent: bool = False
 
 
 class AiUsage(BaseModel):

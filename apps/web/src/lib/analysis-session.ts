@@ -6,6 +6,7 @@ export type AnalysisSetup = {
   questionLevel: QuestionLevel;
   questionTypes: QuestionType[];
   questionTargets: string;
+  privateRepoConsent: boolean;
 };
 
 export type QuizSession = {
