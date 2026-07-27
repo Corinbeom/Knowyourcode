@@ -4,6 +4,7 @@ import { enforceDeterministicQuizGuards } from "./ai";
 import type { CommitAnalysisResult, QuizEvaluationResult } from "./types";
 
 const challenge = "제공된 코드에는 호출부와 결과 소비부가 없어 회귀 위험을 판단할 수 없습니다.";
+const substantiveAnswer = "route.ts의 POST handler가 요청을 받아 handle 함수를 호출한 뒤 반환값을 응답으로 전달합니다.";
 
 function analysisFixture(): CommitAnalysisResult {
   return {
@@ -90,7 +91,7 @@ describe("enforceDeterministicQuizGuards", () => {
       backendEvaluationFixture(),
       analysisFixture(),
       [
-        { questionId: "q1", answer: "POST handler가 handle 결과를 반환합니다." },
+        { questionId: "q1", answer: substantiveAnswer },
         { questionId: "q4", answer: challenge }
       ]
     );
@@ -116,12 +117,42 @@ describe("enforceDeterministicQuizGuards", () => {
     const result = enforceDeterministicQuizGuards(
       evaluation,
       analysisFixture(),
-      [{ questionId: "q1", answer: "POST handler를 설명합니다." }, { questionId: "q4", answer: "모르겠습니다." }]
+      [{ questionId: "q1", answer: substantiveAnswer }, { questionId: "q4", answer: "모르겠습니다." }]
     );
 
     expect(result.questionEvaluations[1].evaluationStatus).toBe("graded");
     expect(result.questionEvaluations[1].answerType).toBe("insufficient");
   });
+
+  it.each(["몰루", "ㅇㅇ ㄴㅇㅁㄴㅇㅁㄴㄹ"])(
+    "removes an echoed insufficient answer from weaknesses: %s",
+    (answer) => {
+      const evaluation = backendEvaluationFixture();
+      evaluation.questionEvaluations[1] = {
+        ...evaluation.questionEvaluations[1],
+        missing: [answer, "실행 흐름 설명"],
+        incorrect: [answer]
+      };
+      evaluation.weaknesses = [answer, "실행 흐름 설명"];
+
+      const result = enforceDeterministicQuizGuards(
+        evaluation,
+        analysisFixture(),
+        [
+          { questionId: "q1", answer: substantiveAnswer },
+          { questionId: "q4", answer }
+        ]
+      );
+      const insufficient = result.questionEvaluations[1];
+
+      expect(insufficient.answerType).toBe("insufficient");
+      expect(insufficient.missing).toEqual([
+        "파일, symbol, 실행 순서 또는 변경 영향을 실제 코드 근거와 연결해야 합니다."
+      ]);
+      expect(insufficient.incorrect).toEqual([]);
+      expect(result.weaknesses).not.toContain(answer);
+    }
+  );
 
   it("keeps a valid failure question graded but removes excessive credit", () => {
     const analysis = analysisFixture();
@@ -131,7 +162,7 @@ describe("enforceDeterministicQuizGuards", () => {
     const result = enforceDeterministicQuizGuards(
       backendEvaluationFixture(),
       analysis,
-      [{ questionId: "q1", answer: "POST handler를 설명합니다." }, { questionId: "q4", answer: challenge }]
+      [{ questionId: "q1", answer: substantiveAnswer }, { questionId: "q4", answer: challenge }]
     );
     const q4 = result.questionEvaluations[1];
 

@@ -100,7 +100,7 @@ BACKEND_API_URL=http://127.0.0.1:8000
 
 ### Repo Mode
 
-1. GitHub public repository URL 입력
+1. 접근 권한이 있는 GitHub repository URL 입력 (private repository는 OAuth 권한 및 분석별 동의 필요)
 2. 저장소 파일 필터링 및 코드 정제
 3. 프로젝트 리포트와 질문 생성
 4. 사용자가 질문에 답변
@@ -108,7 +108,7 @@ BACKEND_API_URL=http://127.0.0.1:8000
 
 ### Commit Mode
 
-1. GitHub commit URL 입력
+1. 접근 권한이 있는 GitHub commit URL 입력 (private repository는 OAuth 권한 및 분석별 동의 필요)
 2. 커밋 메타데이터와 변경 파일 diff 수집
 3. 변경 의도, 영향 범위, 리뷰 포인트 분석
 4. 커밋 기반 질문 풀이
@@ -149,7 +149,7 @@ python -m py_compile apps/api/app/main.py apps/api/app/api/commit.py apps/api/ap
 - 운영 API는 `API_AUTH_REQUIRED=true`와 `API_PROXY_SECRET`으로 Next.js 프록시 요청만 허용합니다.
 - FastAPI를 인터넷에 직접 노출하지 말고 Nginx/로드밸런서 뒤에 둡니다. 신뢰 프록시 없이 직접 노출해야 하는 환경에서는 `API_TRUST_PROXY_HEADERS=false`로 설정해 클라이언트가 보낸 `x-forwarded-for`를 rate limit 키로 신뢰하지 않게 합니다.
 - 사용자 quota는 GitHub 로그인 사용자 기준으로 Redis에 저장합니다. 기본값은 일 3회 분석, 일 10회 평가입니다.
-- public repo라도 코드에 실수로 포함된 secret-like 값은 분석 전에 `[REDACTED]`로 마스킹됩니다. 단, GitHub와 선택한 LLM provider에는 분석 대상 코드 조각이 전송될 수 있으므로 서비스 안내/개인정보 처리 정책에 명시해야 합니다.
+- public/private repo 모두 코드에 실수로 포함된 secret-like 값은 분석 전에 `[REDACTED]`로 마스킹됩니다. private repo는 분석마다 코드 조각의 LLM provider 전송 가능성과 서버 DB 미저장 정책에 동의해야 합니다. GitHub OAuth access token은 서버 전용 세션과 Web→API의 일회성 내부 요청에만 사용하며 저장하거나 로그에 남기지 않습니다.
 
 ### API CI/CD
 

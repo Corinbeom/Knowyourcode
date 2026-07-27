@@ -6,7 +6,7 @@ import { track } from "@vercel/analytics";
 import { loadAnalysisResult, loadQuizSession } from "@/lib/analysis-session";
 import { averageDisplayScore, displayScore, scoreLevel } from "@/lib/evaluation-display";
 import { TallyFeedbackButton } from "@/app/tally-feedback-button";
-import type { AnalysisFocus, AnalysisResult, QuestionEvaluation, QuestionLevel, QuestionType, QuizAnswer, QuizEvaluationResult } from "@/lib/types";
+import type { AnalysisAudience, AnalysisFocus, AnalysisResult, QuestionEvaluation, QuestionLevel, QuestionType, QuizAnswer, QuizEvaluationResult } from "@/lib/types";
 
 const ALL_QUESTION_TYPES: QuestionType[] = ["구조 이해", "요청 흐름", "데이터 흐름", "변경 영향도", "면접형"];
 
@@ -53,6 +53,7 @@ export default function ResultPage() {
           </button>
         </div>
         <ResultSummary analysis={analysis} evaluation={evaluation} />
+        <LearningAction analysis={analysis} evaluation={evaluation} />
         <ProjectReportView analysis={analysis} />
         <QuizResultView analysis={analysis} evaluation={evaluation} answerMap={answerMap} />
         <PricingCta />
@@ -60,6 +61,31 @@ export default function ResultPage() {
       </section>
     </main>
   );
+}
+
+function LearningAction({ analysis, evaluation }: { analysis: AnalysisResult; evaluation: QuizEvaluationResult }) {
+  const audience = analysis.audience ?? "builder";
+  const weakest = findWeakestQuestion(analysis, evaluation);
+  const reviewFile = evaluation.reviewFiles[0] ?? analysis.report.keyFiles[0]?.path ?? "관련 코드 근거";
+  return (
+    <section className="learning-action">
+      <div>
+        <p className="section-label">다음 행동</p>
+        <h2>{audienceActionTitle(audience, weakest?.type)}</h2>
+        <p>{evaluation.weaknesses[0] ?? "답변을 실제 파일과 함수 흐름에 연결해 설명하면 다음 회차의 이해도를 빠르게 높일 수 있습니다."}</p>
+      </div>
+      <div className="learning-action__file">
+        <span>먼저 볼 코드</span>
+        <strong>{reviewFile}</strong>
+      </div>
+    </section>
+  );
+}
+
+function audienceActionTitle(audience: AnalysisAudience, weakestType?: string): string {
+  if (audience === "interview") return `${weakestType ?? "핵심 기능"}을 1분 안에 설명하는 답변을 정리해보세요.`;
+  if (audience === "review") return `${weakestType ?? "변경"}의 영향 범위와 테스트 근거를 다시 확인해보세요.`;
+  return `${weakestType ?? "핵심 기능"}을 수정하기 전 흐름을 한 번 더 따라가 보세요.`;
 }
 
 function ResultSummary({ analysis, evaluation }: { analysis: AnalysisResult; evaluation: QuizEvaluationResult }) {
@@ -108,7 +134,12 @@ function ProjectReportView({ analysis }: { analysis: AnalysisResult }) {
   const { report } = analysis;
 
   return (
-    <section className="report">
+    <details className="report report-context">
+      <summary>
+        <span>프로젝트 컨텍스트</span>
+        <strong>분석 근거와 프로젝트 구조 보기</strong>
+      </summary>
+      <div className="report-context__body">
       <div className="report__header">
         <div>
           <p className="section-label">프로젝트 리포트</p>
@@ -159,7 +190,8 @@ function ProjectReportView({ analysis }: { analysis: AnalysisResult }) {
           </article>
         ))}
       </div>
-    </section>
+      </div>
+    </details>
   );
 }
 
@@ -201,19 +233,7 @@ function QuizResultView({
         <InfoBlock title="보완할 부분" items={evaluation.weaknesses} />
         <InfoBlock title="다시 볼 파일" items={evaluation.reviewFiles} />
       </div>
-      <div className="question-score-nav" aria-label="문항별 점수">
-        {evaluation.questionEvaluations.map((item, index) => (
-          <button
-            key={item.questionId}
-            type="button"
-            className={index === selectedIndex ? "is-active" : ""}
-            onClick={() => setSelectedIndex(index)}
-          >
-            <span>Q{index + 1}</span>
-            <strong>{isInvalidEvaluation(item) ? "제외" : scoreLevel(displayScore(item.score, questionScores)).shortLabel}</strong>
-          </button>
-        ))}
-      </div>
+      <p className="question-review-progress">문항 {selectedIndex + 1} / {questionCount}</p>
       <div className="question-result-shell">
         <button className="question-arrow" type="button" onClick={() => moveQuestion(-1)} aria-label="이전 문항">
           &lt;
@@ -258,9 +278,7 @@ function QuestionResultCard({
           <span>{index + 1}. {type}</span>
           <h4>{question}</h4>
         </div>
-        <div className="question-result-card__score">
-          <strong>{invalid ? "평가 제외" : level.label}</strong>
-        </div>
+        <span className={invalid ? "question-result-card__status is-muted" : "question-result-card__status"}>{invalid ? "평가 제외" : level.label}</span>
       </div>
       {invalid ? <p className="notice">{evaluation.invalidReason || "문항 근거가 유효하지 않아 평균에서 제외했습니다."}</p> : null}
       <div className="answer-review">

@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { signIn } from "next-auth/react";
 import { track } from "@vercel/analytics";
 import { saveCommitAnalysisResult } from "@/lib/analysis-session";
 import { commitAnalysisTitle } from "@/lib/analysis-display";
@@ -27,9 +28,14 @@ function CommitAnalyzingContent() {
   const startedRef = useRef(false);
   const activeStepRef = useRef(0);
   const url = searchParams.get("url") ?? "";
+  const consentFromStart = searchParams.get("privateRepoConsent") === "1";
+  const audience = searchParams.get("audience") === "interview" || searchParams.get("audience") === "review" ? searchParams.get("audience") : "builder";
   const [activeStep, setActiveStep] = useState(0);
   const [isComplete, setIsComplete] = useState(false);
   const [error, setError] = useState("");
+  const [privateRepoConsent, setPrivateRepoConsent] = useState(false);
+  const [consentRequired, setConsentRequired] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
   const isWaitingForApi = !isComplete && !error && activeStep === ANALYSIS_STEPS.length - 1;
 
   useEffect(() => {
@@ -52,11 +58,21 @@ function CommitAnalyzingContent() {
       const response = await fetch("/api/analyze-commit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url })
+        body: JSON.stringify({ url, privateRepoConsent: privateRepoConsent || consentFromStart, audience })
       });
       const data = await response.json();
 
       if (!response.ok) {
+        if (data.code === "GITHUB_REAUTH_REQUIRED") {
+          window.clearInterval(interval);
+          await signIn("github", { callbackUrl: window.location.href });
+          return;
+        }
+        if (data.code === "PRIVATE_REPO_CONSENT_REQUIRED") {
+          setConsentRequired(true);
+          window.clearInterval(interval);
+          return;
+        }
         setError(data.error ?? "커밋 분석에 실패했습니다.");
         window.clearInterval(interval);
         return;
@@ -80,7 +96,14 @@ function CommitAnalyzingContent() {
     });
 
     return () => window.clearInterval(interval);
-  }, [router, url]);
+  }, [audience, consentFromStart, privateRepoConsent, retryKey, router, url]);
+
+  function acceptPrivateRepoConsent() {
+    setPrivateRepoConsent(true);
+    setConsentRequired(false);
+    startedRef.current = false;
+    setRetryKey((value) => value + 1);
+  }
 
   async function playCompletionSteps() {
     for (let index = activeStepRef.current + 1; index < ANALYSIS_STEPS.length; index += 1) {
@@ -136,6 +159,7 @@ function CommitAnalyzingContent() {
             })}
           </ol>
         </section>
+        {consentRequired ? <PrivateRepoConsent onAccept={acceptPrivateRepoConsent} /> : null}
         {error ? (
           <div className="analysis-error">
             <p className="error">{error}</p>
@@ -151,6 +175,19 @@ function CommitAnalyzingContent() {
         ) : null}
       </section>
     </main>
+  );
+}
+
+function PrivateRepoConsent({ onAccept }: { onAccept: () => void }) {
+  return (
+    <div className="private-consent-backdrop" role="presentation">
+      <section className="private-consent-dialog" role="dialog" aria-modal="true" aria-labelledby="private-commit-consent-title">
+        <p className="section-label">Private repository</p>
+        <h2 id="private-commit-consent-title">비공개 커밋을 분석할까요?</h2>
+        <p>변경 코드와 답변은 분석을 위해 LLM provider로 전송될 수 있습니다. 민감 파일과 secret-like 값은 제외하거나 마스킹하며, 코드와 분석 결과를 서버 DB에 저장하지 않습니다.</p>
+        <button className="primary-button" type="button" onClick={onAccept}>동의하고 분석 시작 →</button>
+      </section>
+    </div>
   );
 }
 

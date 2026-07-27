@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { buildCommitStaticContext, buildFallbackCommitAnalysis } from "./commit-analysis";
+import type { AnalysisAudience } from "./types";
 
-function contextFixture() {
+function contextFixture(audience: AnalysisAudience = "builder") {
   return buildCommitStaticContext({
     commit: {
       owner: "acme",
@@ -37,10 +38,18 @@ function contextFixture() {
     ],
     totalAdditions: 6,
     totalDeletions: 0
-  });
+  }, audience);
 }
 
 describe("commit evidence scope", () => {
+  it("preserves the selected audience in commit context and fallback results", () => {
+    const context = contextFixture("review");
+    const analysis = buildFallbackCommitAnalysis(context);
+
+    expect(context.audience).toBe("review");
+    expect(analysis.audience).toBe("review");
+  });
+
   it("labels same-file hunks by function and starts previews at declarations", () => {
     const context = contextFixture();
 

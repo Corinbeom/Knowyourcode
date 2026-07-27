@@ -1,4 +1,4 @@
-import type { AnalysisFocus, AnalysisResult, CodeEvidence, FileSummary, QuestionLevel, QuestionType, RepoInfo, SourceFile } from "./types";
+import type { AnalysisAudience, AnalysisFocus, AnalysisResult, CodeEvidence, FileSummary, QuestionLevel, QuestionType, RepoInfo, SourceFile } from "./types";
 import { extractCodeSignals } from "./code-signals";
 import { redactSecrets } from "./redaction";
 
@@ -24,7 +24,8 @@ export function buildStaticContext(
   focus: AnalysisFocus = "balanced",
   questionLevel: QuestionLevel = "standard",
   questionTypes: QuestionType[] = ["구조 이해", "요청 흐름", "데이터 흐름", "변경 영향도", "면접형"],
-  questionTargets: string[] = []
+  questionTargets: string[] = [],
+  audience: AnalysisAudience = "builder"
 ) {
   const selectedFiles = selectContextFiles(files, focus, questionTargets);
   const contextFiles = selectedFiles.map(toFileSummary);
@@ -38,6 +39,7 @@ export function buildStaticContext(
     questionLevel,
     questionTypes,
     questionTargets,
+    audience,
     fileCount: files.length,
     contextFiles,
     evidenceSnippets,

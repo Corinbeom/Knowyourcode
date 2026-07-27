@@ -14,6 +14,7 @@ export type SourceFile = {
 export type AnalysisFocus = "balanced" | "frontend" | "backend";
 export type QuestionLevel = "basic" | "standard" | "deep";
 export type QuestionType = "구조 이해" | "요청 흐름" | "데이터 흐름" | "변경 영향도" | "면접형";
+export type AnalysisAudience = "builder" | "interview" | "review";
 
 export type FileSummary = {
   path: string;
@@ -99,6 +100,7 @@ export type CommitAnalysisResult = {
   fileCount: number;
   totalAdditions: number;
   totalDeletions: number;
+  audience?: AnalysisAudience;
   ai: AiUsage;
   report: CommitReport;
   questions: CommitQuestion[];
@@ -114,6 +116,7 @@ export type AnalysisResult = {
   questionLevel: QuestionLevel;
   questionTypes: QuestionType[];
   questionTargets: string[];
+  audience?: AnalysisAudience;
   ai: AiUsage;
   report: ProjectReport;
   questions: UnderstandingQuestion[];

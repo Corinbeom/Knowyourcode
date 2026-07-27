@@ -331,7 +331,11 @@ def normalize_quiz_evaluation(value: object, fallback: dict, questions: list[dic
     for question in questions:
         parsed = next((item for item in parsed_evaluations if isinstance(item, dict) and item.get("questionId") == question.get("id")), None)
         fallback_eval = next((item for item in fallback["questionEvaluations"] if item.get("questionId") == question.get("id")), fallback["questionEvaluations"][0])
-        normalized = fallback_eval if fallback_eval.get("evaluationStatus") == "invalid_question" else normalize_evaluation(parsed, fallback_eval, score_divisor)
+        use_deterministic_fallback = (
+            fallback_eval.get("evaluationStatus") == "invalid_question"
+            or fallback_eval.get("answerType") == "insufficient"
+        )
+        normalized = fallback_eval if use_deterministic_fallback else normalize_evaluation(parsed, fallback_eval, score_divisor)
         question_evaluations.append({"questionId": question.get("id"), **normalized})
     graded = [item for item in question_evaluations if item.get("evaluationStatus", "graded") == "graded"]
     average_score = round(sum(item["score"] for item in graded) / max(len(graded), 1)) if graded else 0

@@ -8,12 +8,19 @@ from app.api.evaluation import validate_analysis_payload
 from app.security import validate_runtime_config
 from app.services.evaluation import normalize_quiz_evaluation
 from app.services.commit_analysis import build_commit_static_context
-from app.services.github_repo import should_include_path
+from app.services.github_repo import github_headers, should_include_path
 from app.services.redaction import is_sensitive_file_path, redact_secrets
 from app.services.repo_analysis import build_repo_static_context
 
 
 class RedactionTest(unittest.TestCase):
+    def test_github_private_access_token_is_only_used_as_bearer_header(self):
+        headers = github_headers("github-token-value")
+
+        self.assertEqual(headers["Authorization"], "Bearer github-token-value")
+        self.assertEqual(headers["Accept"], "application/vnd.github+json")
+        self.assertNotIn("github-token-value", str({key: value for key, value in headers.items() if key != "Authorization"}))
+
     @patch.dict(os.environ, {"COMMIT_SHA": "abc123", "RENDER_GIT_COMMIT": "older"}, clear=False)
     def test_deployment_commit_sha_uses_explicit_override(self):
         self.assertEqual(deployment_commit_sha(), "abc123")
@@ -29,6 +36,7 @@ class RedactionTest(unittest.TestCase):
                 '{"clientSecret": "json-secret",',
                 "password: yaml-secret",
                 "const openAiKey = 'sk-1234567890abcdefghijklmnop';",
+                "const githubOAuthToken = 'gho_1234567890abcdefghijklmnop';",
                 "Authorization: Bearer super-secret-token",
                 "EVALUATION_OUTPUT_TOKENS = int(os.getenv('EVALUATION_OUTPUT_TOKENS', '1200'))",
                 "-----BEGIN PRIVATE KEY-----",
@@ -48,6 +56,7 @@ class RedactionTest(unittest.TestCase):
         self.assertNotIn("yaml-secret", redacted)
         self.assertNotIn("sk-1234567890abcdefghijklmnop", redacted)
         self.assertNotIn("super-secret-token", redacted)
+        self.assertNotIn("gho_1234567890abcdefghijklmnop", redacted)
         self.assertNotIn("BEGIN PRIVATE KEY", redacted)
         self.assertIn("[REDACTED]", redacted)
 
