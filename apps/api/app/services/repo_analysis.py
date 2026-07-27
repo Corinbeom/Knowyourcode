@@ -49,6 +49,7 @@ def build_repo_static_context(
     question_level: str,
     question_types: list[str],
     question_targets: list[str],
+    audience: str = "builder",
 ) -> dict:
     selected_files = select_context_files(files, focus, question_targets)
     context_files = [to_file_summary(file) for file in selected_files]
@@ -63,6 +64,7 @@ def build_repo_static_context(
         "questionLevel": question_level,
         "questionTypes": question_types,
         "questionTargets": question_targets,
+        "audience": audience,
         "fileCount": len(files),
         "contextFiles": context_files,
         "evidenceSnippets": evidence_snippets,
@@ -107,6 +109,7 @@ def build_fallback_repo_analysis(context: dict) -> dict:
         "questionLevel": context["questionLevel"],
         "questionTypes": question_types,
         "questionTargets": context["questionTargets"],
+        "audience": context.get("audience", "builder"),
         "ai": {"provider": "fallback", "used": False, "reason": "LLM 응답을 사용하지 못해 기본 분석으로 대체했습니다."},
         "contextFiles": context["contextFiles"],
         "evidenceSnippets": evidence_snippets,

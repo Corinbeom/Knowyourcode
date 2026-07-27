@@ -147,6 +147,8 @@ Repository: {context["repo"]["url"]}
 질문 난이도: {format_question_level(context["questionLevel"])}
 질문 유형: {", ".join(context["questionTypes"])}
 관심 기능: {", ".join(context["questionTargets"]) if context["questionTargets"] else "전체 기능"}
+사용자 목적: {context.get("audience", "builder")}
+사용자 목적에 맞춰 질문의 강조점을 조정하세요: builder는 수정·운영에 필요한 흐름과 위험, interview는 설계 의도와 설명력, review는 영향 범위·테스트·리뷰 위험을 우선합니다.
 File count analyzed: {context["fileCount"]}
 
 Folder tree:
@@ -199,6 +201,8 @@ Repository: https://github.com/{context["commit"]["owner"]}/{context["commit"]["
 Commit: {context["commit"]["sha"]}
 Commit message: {context["commit"]["message"]}
 Author: {context["commit"]["author"]}
+사용자 목적: {context.get("audience", "builder")}
+사용자 목적에 맞춰 질문의 강조점을 조정하세요: builder는 수정·운영에 필요한 흐름과 위험, interview는 설계 의도와 설명력, review는 영향 범위·테스트·리뷰 위험을 우선합니다.
 Changed files: {len(context["files"])}
 Additions: {context["totalAdditions"]}
 Deletions: {context["totalDeletions"]}

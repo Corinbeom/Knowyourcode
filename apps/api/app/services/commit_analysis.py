@@ -12,7 +12,7 @@ MIN_COMMIT_QUESTIONS = 2
 OMITTED_AFTER_DIFF_MARKER = "... 이후 변경 내용 생략 ..."
 
 
-def build_commit_static_context(commit_changes: dict) -> dict:
+def build_commit_static_context(commit_changes: dict, audience: str = "builder") -> dict:
     ranked_files = sorted(commit_changes["files"], key=score_commit_file, reverse=True)
     context_files = [to_commit_file_summary(file) for file in ranked_files[:MAX_CONTEXT_FILES]]
     evidence_snippets = build_commit_evidence_snippets(ranked_files)
@@ -24,6 +24,7 @@ def build_commit_static_context(commit_changes: dict) -> dict:
         "totalDeletions": commit_changes["totalDeletions"],
         "contextFiles": context_files,
         "evidenceSnippets": evidence_snippets,
+        "audience": audience,
     }
 
 
@@ -46,6 +47,7 @@ def build_fallback_commit_analysis(context: dict) -> dict:
         "fileCount": len(context["files"]),
         "totalAdditions": context["totalAdditions"],
         "totalDeletions": context["totalDeletions"],
+        "audience": context.get("audience", "builder"),
         "ai": {
             "provider": "fallback",
             "used": False,

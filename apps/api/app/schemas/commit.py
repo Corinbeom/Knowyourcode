@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 class AnalyzeCommitRequest(BaseModel):
     url: str
     privateRepoConsent: bool = False
+    audience: Literal["builder", "interview", "review"] = "builder"
 
 
 class AiUsage(BaseModel):
@@ -64,6 +65,7 @@ class CommitAnalysisResult(BaseModel):
     fileCount: int
     totalAdditions: int
     totalDeletions: int
+    audience: Literal["builder", "interview", "review"] = "builder"
     ai: AiUsage
     report: CommitReport
     questions: list[CommitQuestion]

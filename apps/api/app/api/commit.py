@@ -28,7 +28,7 @@ def analyze_commit(
         if not commit_changes["files"]:
             raise HTTPException(status_code=422, detail="분석 가능한 커밋 변경 파일을 찾지 못했습니다.")
 
-        context = build_commit_static_context(commit_changes)
+        context = build_commit_static_context(commit_changes, payload.audience)
         fallback = build_fallback_commit_analysis(context)
         analysis = generate_commit_analysis(context, fallback)
         if not analysis.get("questions"):

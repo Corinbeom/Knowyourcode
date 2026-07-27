@@ -7,7 +7,7 @@ import { buildFallbackAnalysis, buildStaticContext } from "@/lib/repo-analysis";
 import { sanitizeRepoAnalysis } from "@/lib/repo-question-sanitizer";
 import { captureBackendResponseError, captureRouteError } from "@/lib/sentry";
 import { backendApiUrl, webRuntimeConfigErrorResponse } from "@/lib/web-runtime-config";
-import type { AnalysisFocus, QuestionLevel, QuestionType } from "@/lib/types";
+import type { AnalysisAudience, AnalysisFocus, QuestionLevel, QuestionType } from "@/lib/types";
 
 export const runtime = "nodejs";
 const ANALYZE_LIMIT_PER_HOUR = Number(process.env.ANALYZE_LIMIT_PER_HOUR ?? 5);
@@ -25,6 +25,7 @@ export async function POST(request: Request) {
       questionTypes?: QuestionType[];
       questionTargets?: string[] | string;
       privateRepoConsent?: boolean;
+      audience?: AnalysisAudience;
     };
     if (!body.url) {
       return NextResponse.json({ error: "GitHub URL을 입력해주세요." }, { status: 400 });
@@ -45,7 +46,8 @@ export async function POST(request: Request) {
         questionLevel,
         questionTypes,
         questionTargets,
-        privateRepoConsent: body.privateRepoConsent === true
+        privateRepoConsent: body.privateRepoConsent === true,
+        audience: normalizeAudience(body.audience)
       },
       backendAuth
     );
@@ -71,7 +73,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const context = buildStaticContext(repo, files, focus, questionLevel, questionTypes, questionTargets);
+    const context = buildStaticContext(repo, files, focus, questionLevel, questionTypes, questionTargets, normalizeAudience(body.audience));
     const fallback = buildFallbackAnalysis(
       repo,
       files.length,
@@ -85,6 +87,7 @@ export async function POST(request: Request) {
       context.evidenceSnippets
     );
     const analysis = await generateAnalysis(context, fallback);
+    analysis.audience = normalizeAudience(body.audience);
     if (!analysis.questions.length) {
       return NextResponse.json(
         { error: analysis.ai.reason ?? "분석 가능한 실행 흐름이 부족합니다." },
@@ -107,6 +110,10 @@ export async function POST(request: Request) {
     const message = error instanceof Error ? error.message : "분석 중 오류가 발생했습니다.";
     return NextResponse.json({ error: message }, { status: 400 });
   }
+}
+
+function normalizeAudience(audience: AnalysisAudience | undefined): AnalysisAudience {
+  return audience === "interview" || audience === "review" ? audience : "builder";
 }
 
 function normalizeFocus(focus: AnalysisFocus | undefined): AnalysisFocus {
@@ -143,6 +150,7 @@ async function proxyAnalyzeRepo(
     questionTypes: QuestionType[];
     questionTargets: string[];
     privateRepoConsent: boolean;
+    audience: AnalysisAudience;
   },
   backendAuth: BackendAuth
 ): Promise<NextResponse | null> {

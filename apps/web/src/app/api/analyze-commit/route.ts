@@ -6,6 +6,7 @@ import { authErrorResponse, requireBackendAuth, type BackendAuth } from "@/lib/b
 import { consumeRateLimit } from "@/lib/rate-limit";
 import { captureBackendResponseError, captureRouteError } from "@/lib/sentry";
 import { backendApiUrl, webRuntimeConfigErrorResponse } from "@/lib/web-runtime-config";
+import type { AnalysisAudience } from "@/lib/types";
 
 export const runtime = "nodejs";
 const ANALYZE_LIMIT_PER_HOUR = Number(process.env.ANALYZE_LIMIT_PER_HOUR ?? 5);
@@ -15,7 +16,7 @@ export async function POST(request: Request) {
     const configError = webRuntimeConfigErrorResponse();
     if (configError) return configError;
 
-    const body = (await request.json()) as { url?: string; privateRepoConsent?: boolean };
+    const body = (await request.json()) as { url?: string; privateRepoConsent?: boolean; audience?: AnalysisAudience };
     if (!body.url) {
       return NextResponse.json({ error: "GitHub commit URL을 입력해주세요." }, { status: 400 });
     }
@@ -23,7 +24,8 @@ export async function POST(request: Request) {
     const backendAuth = await getBackendAuth(request);
     if (backendAuth instanceof Response) return backendAuth;
 
-    const proxied = await proxyAnalyzeCommit(body.url, body.privateRepoConsent === true, backendAuth);
+    const audience = body.audience === "interview" || body.audience === "review" ? body.audience : "builder";
+    const proxied = await proxyAnalyzeCommit(body.url, body.privateRepoConsent === true, audience, backendAuth);
     if (proxied) return proxied;
 
     const rateLimit = consumeRateLimit(request, {
@@ -46,9 +48,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const context = buildCommitStaticContext(commitChanges);
+    const context = buildCommitStaticContext(commitChanges, audience);
     const fallback = buildFallbackCommitAnalysis(context);
     const analysis = await generateCommitAnalysis(context, fallback);
+    analysis.audience = audience;
     if (!analysis.questions.length) {
       return NextResponse.json(
         { error: analysis.ai.reason ?? "분석 가능한 실행 흐름이 부족합니다." },
@@ -73,14 +76,14 @@ export async function POST(request: Request) {
   }
 }
 
-async function proxyAnalyzeCommit(url: string, privateRepoConsent: boolean, backendAuth: BackendAuth): Promise<NextResponse | null> {
+async function proxyAnalyzeCommit(url: string, privateRepoConsent: boolean, audience: AnalysisAudience, backendAuth: BackendAuth): Promise<NextResponse | null> {
   const backendUrl = backendApiUrl();
   if (!backendUrl) return null;
 
   const response = await fetch(`${backendUrl}/analyze-commit`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...backendAuth.headers },
-    body: JSON.stringify({ url, privateRepoConsent }),
+    body: JSON.stringify({ url, privateRepoConsent, audience }),
     cache: "no-store"
   });
   const data = await response.json().catch(() => ({}));
