@@ -1,4 +1,4 @@
-import type { AnalysisAudience, AnalysisFocus, AnalysisResult, CodeEvidence, FileSummary, QuestionLevel, QuestionType, RepoInfo, SourceFile } from "./types";
+import type { AnalysisAudience, AnalysisFocus, AnalysisResult, CodeEvidence, FileSummary, QuestionLevel, QuestionType, RepoInfo, SourceFile, UnderstandingQuestion } from "./types";
 import { extractCodeSignals } from "./code-signals";
 import { redactSecrets } from "./redaction";
 
@@ -58,7 +58,8 @@ export function buildFallbackAnalysis(
   contextFiles: FileSummary[],
   tree: string[],
   packageInfo: Record<string, unknown> | null,
-  evidenceSnippets: CodeEvidence[] = []
+  evidenceSnippets: CodeEvidence[] = [],
+  audience: AnalysisAudience = "builder"
 ): AnalysisResult {
   const stack = inferStack(packageInfo, contextFiles);
   const keyFiles = contextFiles.slice(0, 6);
@@ -73,6 +74,7 @@ export function buildFallbackAnalysis(
       questionLevel,
       questionTypes,
       questionTargets,
+      audience,
       ai: { provider: "fallback", used: false, reason: "분석 가능한 실행 흐름이 부족합니다." },
       contextFiles,
       evidenceSnippets,
@@ -118,6 +120,7 @@ export function buildFallbackAnalysis(
     questionLevel,
     questionTypes,
     questionTargets,
+    audience,
     ai: {
       provider: "fallback",
       used: false,
@@ -140,7 +143,7 @@ export function buildFallbackAnalysis(
         "README에 적힌 기술 스택이 실제 코드에서 어디에 사용되나요?"
       ]
     },
-    questions: compactQuestions([
+    questions: applyRepoAudienceLens(compactQuestions([
       {
         id: "q1",
         type: questionTypes[0] ?? "구조 이해",
@@ -176,7 +179,7 @@ export function buildFallbackAnalysis(
         relatedFiles: interviewFiles.length ? interviewFiles : [secondaryFile],
         evidenceSnippets: compactEvidenceList(interviewEvidence)
       }
-    ].slice(0, questionCount))
+    ].slice(0, questionCount)), audience)
   };
 }
 
@@ -189,6 +192,36 @@ function fallbackQuestionSubject(snippet: CodeEvidence): string {
   if (!scope || scope === "file overview") return `${snippet.path}의 코드 조각`;
   if (/^(GET|POST|PUT|PATCH|DELETE)$/.test(scope)) return `${snippet.path}의 ${scope} handler`;
   return `${snippet.path}의 ${scope} 코드`;
+}
+
+export function applyRepoAudienceLens(
+  questions: UnderstandingQuestion[],
+  audience: AnalysisAudience
+): UnderstandingQuestion[] {
+  if (audience === "builder") return questions;
+
+  return questions.map((question) => {
+    const snippet = question.evidenceSnippets?.[0];
+    const subject = snippet ? fallbackQuestionSubject(snippet) : question.relatedFiles[0] ?? "핵심 코드";
+    const interviewTexts: Record<QuestionType, string> = {
+      "구조 이해": `면접에서 ${subject}의 책임을 이 구조로 나눈 설계 의도를 어떻게 설명하겠습니까?`,
+      "요청 흐름": `면접에서 ${subject}의 실행 순서와 이 흐름을 선택한 이유를 어떻게 설명하겠습니까?`,
+      "데이터 흐름": `면접에서 ${subject}의 데이터 처리 책임과 대안의 트레이드오프를 어떻게 설명하겠습니까?`,
+      "변경 영향도": `면접에서 ${subject} 변경의 영향 범위와 설계상 트레이드오프를 어떻게 설명하겠습니까?`,
+      "면접형": `면접에서 ${subject} 구현 방식의 장단점과 선택 이유를 어떻게 설명하겠습니까?`
+    };
+    const reviewTexts: Record<QuestionType, string> = {
+      "구조 이해": `실무에서 ${subject}를 유지보수할 때 책임 경계를 어떤 코드 근거로 파악하나요?`,
+      "요청 흐름": `실무 장애를 추적할 때 ${subject}의 호출·반환 흐름과 영향 범위를 어디까지 확인해야 하나요?`,
+      "데이터 흐름": `실무 배포 전 ${subject}의 데이터 처리 결과를 어떤 테스트 근거로 검증해야 하나요?`,
+      "변경 영향도": `실무에서 ${subject} 변경을 적용하기 전 영향 범위와 검증 항목을 어떻게 확인하나요?`,
+      "면접형": `실무 코드리뷰에서 ${subject} 구현 선택이 적절한지, 승인 전 무엇을 확인해야 하나요?`
+    };
+    return {
+      ...question,
+      question: (audience === "interview" ? interviewTexts : reviewTexts)[question.type]
+    };
+  });
 }
 
 function withKoreanParticle(value: string, consonantParticle: string, vowelParticle: string): string {
@@ -221,18 +254,94 @@ function toRepoFileEvidence(file: SourceFile, focus: AnalysisFocus, questionTarg
   return chunks
     .filter((chunk) => chunk.excerpt.trim())
     .map((chunk, index) => {
-      const quality = classifyRepoEvidence(file.path, chunk.title, chunk.excerpt);
+      const normalizedExcerpt = normalizePythonExcerpt(file.path, chunk.excerpt);
+      const quality = classifyRepoEvidence(file.path, chunk.title, normalizedExcerpt);
       return {
         id: `${sanitizeEvidenceId(file.path)}:${index}`,
         path: file.path,
         title: `${file.path} · ${chunk.title}`,
-        reason: inferEvidenceReason(file.path, chunk.title, chunk.excerpt),
-        excerpt: chunk.excerpt.slice(0, MAX_REPO_SNIPPET_LENGTH),
+        reason: inferEvidenceReason(file.path, chunk.title, normalizedExcerpt),
+        excerpt: normalizedExcerpt.slice(0, MAX_REPO_SNIPPET_LENGTH),
         kind: fileLayer(file.path),
         quality
       };
     })
     .filter((snippet) => snippet.quality !== "weak");
+}
+
+export function normalizePythonExcerpt(path: string, excerpt: string): string {
+  if (!path.toLowerCase().endsWith(".py")) return excerpt;
+
+  const lines = excerpt.split("\n");
+  const hasBeforeMarker = lines.some((line) => line.trim() === OMITTED_BEFORE_MARKER);
+  const hasAfterMarker = lines.some((line) => line.trim() === OMITTED_AFTER_MARKER);
+  const codeLines = lines.filter((line) => ![OMITTED_BEFORE_MARKER, OMITTED_AFTER_MARKER].includes(line.trim()));
+  const candidate = codeLines.join("\n").replace(/\n+$/, "");
+  if (isLikelyCompletePython(candidate)) return commentPythonOmissionMarkers(excerpt);
+  if (!hasAfterMarker) return "";
+
+  for (let end = codeLines.length - 1; end > 0; end -= 1) {
+    const prefix = codeLines.slice(0, end).join("\n").replace(/\n+$/, "");
+    if (!prefix || !isLikelyCompletePython(prefix)) continue;
+    return commentPythonOmissionMarkers([
+      ...(hasBeforeMarker ? [OMITTED_BEFORE_MARKER] : []),
+      prefix,
+      OMITTED_AFTER_MARKER
+    ].join("\n"));
+  }
+  return "";
+}
+
+function commentPythonOmissionMarkers(excerpt: string): string {
+  return excerpt
+    .split("\n")
+    .map((line) => [OMITTED_BEFORE_MARKER, OMITTED_AFTER_MARKER].includes(line.trim()) ? `# ${line.trim()}` : line)
+    .join("\n");
+}
+
+function isLikelyCompletePython(code: string): boolean {
+  const stack: string[] = [];
+  let quote = "";
+  let tripleQuote = "";
+  let escaped = false;
+  let comment = false;
+  const pairs: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+
+  for (let index = 0; index < code.length; index += 1) {
+    const char = code[index];
+    const nextThree = code.slice(index, index + 3);
+    if (comment) {
+      if (char === "\n") comment = false;
+      continue;
+    }
+    if (tripleQuote) {
+      if (nextThree === tripleQuote) {
+        tripleQuote = "";
+        index += 2;
+      }
+      continue;
+    }
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === quote) quote = "";
+      continue;
+    }
+    if (char === "#") comment = true;
+    else if (nextThree === "'''" || nextThree === '"""') {
+      tripleQuote = nextThree;
+      index += 2;
+    } else if (char === "'" || char === '"') quote = char;
+    else if (["(", "[", "{"].includes(char)) stack.push(char);
+    else if (pairs[char] && stack.pop() !== pairs[char]) return false;
+  }
+
+  const lastLine = code.trimEnd().split("\n").at(-1)?.trim() ?? "";
+  return Boolean(code.trim())
+    && !quote
+    && !tripleQuote
+    && stack.length === 0
+    && !/[\\([{,:=+\-*/]$/.test(lastLine);
 }
 
 function classifyRepoEvidence(path: string, title: string, excerpt: string): "strong" | "conditional" | "weak" {

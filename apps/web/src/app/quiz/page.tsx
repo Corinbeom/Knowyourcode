@@ -9,6 +9,7 @@ import {
   saveQuizSession,
   type QuizSession
 } from "@/lib/analysis-session";
+import { buildFullPathQuestionDisplay } from "@/lib/question-display";
 import type { AnalysisResult, CodeEvidence, QuizAnswer, QuizEvaluationResult } from "@/lib/types";
 
 type QuizState = "answering" | "evaluating" | "error";
@@ -348,17 +349,10 @@ function getRelatedSnippets(
 }
 
 function buildQuestionDisplay(question: string, snippets: CodeEvidence[]): { question: string; paths: Array<{ key: string; label: string }> } {
-  const paths = [...new Set(snippets.map((snippet) => snippet.path).filter(Boolean))]
-    .filter((path) => path.includes("/") || path.includes("."))
-    .slice(0, 3);
-  let displayQuestion = question;
-
-  for (const path of paths) {
-    displayQuestion = replaceAll(displayQuestion, path, shortPathLabel(path));
-  }
-
+  const display = buildFullPathQuestionDisplay(question, snippets);
+  const paths = display.paths;
   return {
-    question: displayQuestion,
+    question: display.question,
     paths: paths.map((path) => ({
       key: path,
       label: chipPathLabel(path, paths)
@@ -426,10 +420,6 @@ function shortPathLabel(path: string): string {
   const normalized = path.trim();
   const parts = normalized.split("/").filter(Boolean);
   return parts.at(-1) ?? normalized;
-}
-
-function replaceAll(value: string, search: string, replacement: string): string {
-  return value.split(search).join(replacement);
 }
 
 function clampIndex(index: number, length: number): number {

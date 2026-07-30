@@ -1,7 +1,25 @@
+import ast
 import unittest
 
-from app.services.repo_analysis import build_fallback_repo_analysis, build_repo_static_context, extract_keyword_chunks, file_layer, infer_file_reason, slice_around
-from app.services.llm import compact_evidence, enforce_repo_question_quality, evidence_snippets_connected, is_repo_question_evidence_aligned, question_capability_gap, refine_repo_question_evidence
+from app.services.repo_analysis import (
+    build_fallback_repo_analysis,
+    build_repo_static_context,
+    extract_keyword_chunks,
+    file_layer,
+    infer_file_reason,
+    normalize_python_excerpt,
+    slice_around,
+)
+from app.services.llm import (
+    build_repo_analysis_prompt,
+    compact_evidence,
+    enforce_repo_question_quality,
+    evidence_snippets_connected,
+    is_repo_question_evidence_aligned,
+    normalize_key_files,
+    question_capability_gap,
+    refine_repo_question_evidence,
+)
 
 
 def sample_repo():
@@ -9,6 +27,146 @@ def sample_repo():
 
 
 class RepoEvidenceTest(unittest.TestCase):
+    def test_repo_review_prompt_requires_review_decisions(self):
+        context = build_repo_static_context(
+            sample_repo(),
+            [],
+            "balanced",
+            "standard",
+            ["구조 이해", "요청 흐름", "데이터 흐름", "변경 영향도", "면접형"],
+            [],
+            "review",
+        )
+        prompt = build_repo_analysis_prompt({**context, "questionCount": 5})
+
+        self.assertIn("사용자 목적: review", prompt)
+        self.assertIn("실무에서 변경을 적용하기 전 확인할 영향 범위, 테스트 근거, 정상·실패 조건", prompt)
+        self.assertIn("일반적인 파일 역할만 묻지 마세요.", prompt)
+
+    def test_key_files_drop_paths_not_present_in_repo_context(self):
+        fallback = [
+            {"path": "src/app.ts", "reason": "앱 진입점", "excerpt": "export function app() {}"},
+            {"path": "src/service.ts", "reason": "서비스", "excerpt": "export function run() {}"},
+        ]
+
+        normalized = normalize_key_files(
+            [
+                {"path": "notify/discord.py", "reason": "알림 처리"},
+                {"path": "src/service.ts", "reason": "핵심 서비스"},
+                {"path": "src/service.ts", "reason": "중복 서비스"},
+            ],
+            fallback,
+        )
+
+        self.assertEqual([item["path"] for item in normalized], ["src/service.ts"])
+        self.assertEqual(normalized[0]["excerpt"], fallback[1]["excerpt"])
+
+    def test_shortened_question_path_is_canonicalized_to_evidence_path(self):
+        evidence = {
+            "id": "discord-send",
+            "path": "career_alerts/notify/discord.py",
+            "title": "career_alerts/notify/discord.py · send_notification",
+            "reason": "Discord 알림 전송 흐름",
+            "excerpt": "def send_notification(message):\n    return client.send(message)",
+            "kind": "service",
+            "quality": "strong",
+        }
+        question = {
+            "id": "q1",
+            "type": "구조 이해",
+            "question": "notify/discord.py의 send_notification 함수는 어떤 역할을 담당하나요?",
+            "relatedFiles": ["notify/discord.py"],
+            "evidenceSnippets": [evidence],
+        }
+
+        guarded = enforce_repo_question_quality([question], [question], [evidence])
+
+        self.assertIn("career_alerts/notify/discord.py", guarded[0]["question"])
+        self.assertEqual(guarded[0]["relatedFiles"], ["career_alerts/notify/discord.py"])
+
+    def test_repo_question_repairs_code_excerpt_direction_particle(self):
+        evidence = {
+            "id": "cli-main",
+            "path": "career_alerts/cli.py",
+            "title": "career_alerts/cli.py · main",
+            "reason": "CLI 실행 흐름",
+            "excerpt": "def main():\n    return app()",
+            "kind": "entry",
+            "quality": "strong",
+        }
+        question = {
+            "id": "q2",
+            "type": "요청 흐름",
+            "question": "career_alerts/cli.py의 main 코드 조각로 실행 흐름을 설명해주세요.",
+            "relatedFiles": ["career_alerts/cli.py"],
+            "evidenceSnippets": [evidence],
+        }
+
+        guarded = enforce_repo_question_quality([question], [question], [evidence])
+
+        self.assertIn("코드 조각으로", guarded[0]["question"])
+        self.assertNotIn("코드 조각로", guarded[0]["question"])
+
+    def test_python_excerpt_removes_incomplete_trailing_expression(self):
+        excerpt = (
+            "def cli():\n"
+            "    command = build_command()\n"
+            "    result = send(\n"
+            "... 이후 코드 생략 ..."
+        )
+
+        normalized = normalize_python_excerpt("career_alerts/cli.py", excerpt)
+
+        self.assertIn("def cli():", normalized)
+        self.assertIn("command = build_command()", normalized)
+        self.assertNotIn("result = send(", normalized)
+        self.assertTrue(normalized.endswith("# ... 이후 코드 생략 ..."))
+        ast.parse(normalized)
+
+    def test_review_fallback_questions_use_review_lens(self):
+        files = [
+            {
+                "path": "src/api/route.ts",
+                "content": "export async function POST(request) { return run(await request.json()); }",
+                "size": 90,
+            },
+            {
+                "path": "src/service/run.ts",
+                "content": "export function run(value) { if (!value) return null; return transform(value); }",
+                "size": 90,
+            },
+            {
+                "path": "src/data/repository.ts",
+                "content": "export function save(value) { return database.create(value); }",
+                "size": 80,
+            },
+        ]
+        common = (
+            sample_repo(),
+            files,
+            "balanced",
+            "standard",
+            ["구조 이해", "요청 흐름", "데이터 흐름", "변경 영향도", "면접형"],
+            [],
+        )
+
+        builder = build_fallback_repo_analysis(build_repo_static_context(*common, "builder"))
+        interview = build_fallback_repo_analysis(build_repo_static_context(*common, "interview"))
+        review = build_fallback_repo_analysis(build_repo_static_context(*common, "review"))
+
+        self.assertNotEqual(
+            [question["question"] for question in builder["questions"]],
+            [question["question"] for question in review["questions"]],
+        )
+        self.assertEqual(
+            len({analysis["questions"][1]["question"] for analysis in [builder, interview, review]}),
+            3,
+        )
+        self.assertIn("면접", interview["questions"][1]["question"])
+        self.assertIn("실무 장애", review["questions"][1]["question"])
+        self.assertTrue(all("실무" in question["question"] for question in review["questions"]))
+        self.assertTrue(any("배포" in question["question"] or "승인" in question["question"] for question in review["questions"]))
+
     def test_repo_static_context_builds_symbol_evidence(self):
         context = build_repo_static_context(
             sample_repo(),
@@ -225,7 +383,7 @@ class RepoEvidenceTest(unittest.TestCase):
         self.assertIn("parsed.scheme != 'https'", snippet["excerpt"])
         self.assertIn("parsed.hostname != 'github.com'", snippet["excerpt"])
         self.assertIn("return parsed.path", snippet["excerpt"])
-        self.assertTrue(snippet["excerpt"].startswith("... 이전 코드 생략 ..."))
+        self.assertTrue(snippet["excerpt"].startswith("# ... 이전 코드 생략 ..."))
 
     def test_request_flow_rejects_unconnected_frontend_and_python_service(self):
         route = {

@@ -91,7 +91,7 @@ export function buildFallbackCommitAnalysis(context: CommitStaticContext): Commi
       testSuggestions: ["변경된 기능의 정상 흐름과 예외 흐름을 함께 검증하세요."],
       changedFiles: keyFiles
     },
-    questions: compactQuestions([
+    questions: applyCommitAudienceLens(compactQuestions([
       {
         id: "q1",
         type: "변경 의도" as const,
@@ -120,7 +120,7 @@ export function buildFallbackCommitAnalysis(context: CommitStaticContext): Commi
         relatedFiles: [fourthPath],
         evidenceSnippets: compactEvidenceList([fallbackEvidence[3]])
       }
-    ].slice(0, questionCount))
+    ].slice(0, questionCount)), context.audience)
   };
 }
 
@@ -181,6 +181,34 @@ function toCodeEvidence(
 function commitEvidenceSubject(snippet: CodeEvidence): string {
   const scope = snippet.title.includes("·") ? snippet.title.split("·").at(-1)?.trim() : "";
   return scope ? `${snippet.path}의 ${scope}` : snippet.path;
+}
+
+export function applyCommitAudienceLens(
+  questions: CommitAnalysisResult["questions"],
+  audience: AnalysisAudience
+): CommitAnalysisResult["questions"] {
+  if (audience === "builder") return questions;
+
+  return questions.map((question) => {
+    const snippet = question.evidenceSnippets?.[0];
+    const subject = snippet ? commitEvidenceSubject(snippet) : question.relatedFiles[0] ?? "변경 코드";
+    const interviewTexts = {
+      "변경 의도": `면접에서 ${subject} 변경의 설계 의도와 선택 이유를 어떻게 설명하겠습니까?`,
+      "변경 영향도": `면접에서 ${subject} 변경의 책임 경계와 대안의 트레이드오프를 어떻게 설명하겠습니까?`,
+      "테스트/리스크": `면접에서 ${subject}의 정상 동작을 어떤 근거로 검증하며 그 테스트 선택 이유를 어떻게 설명하겠습니까?`,
+      "리뷰형": `면접에서 ${subject} 구현 방식의 장단점과 다른 대안의 트레이드오프를 어떻게 설명하겠습니까?`
+    };
+    const reviewTexts = {
+      "변경 의도": `실무 코드리뷰에서 ${subject} 변경 의도가 diff로 충분히 드러나는지 어떤 근거로 판단하나요?`,
+      "변경 영향도": `실무에서 ${subject} 변경을 반영하기 전 영향 범위를 어디까지 확인해야 하나요?`,
+      "테스트/리스크": `실무 배포 전 ${subject}의 정상 동작을 보장하려면 어떤 테스트 근거를 확인해야 하나요?`,
+      "리뷰형": `실무 코드리뷰에서 ${subject} 구현 선택이 적절한지, 승인 전 무엇을 확인해야 하나요?`
+    };
+    return {
+      ...question,
+      question: (audience === "interview" ? interviewTexts : reviewTexts)[question.type]
+    };
+  });
 }
 
 function commitHunkScope(header: string, excerpt: string): string {

@@ -1,4 +1,5 @@
 import type { AnalysisResult, CodeEvidence, QuestionType, UnderstandingQuestion } from "./types";
+import { applyRepoAudienceLens } from "./repo-analysis";
 
 export function sanitizeRepoAnalysis(analysis: AnalysisResult): AnalysisResult {
   const evidence = analysis.evidenceSnippets ?? [];
@@ -6,9 +7,15 @@ export function sanitizeRepoAnalysis(analysis: AnalysisResult): AnalysisResult {
 
   return {
     ...analysis,
-    questions: analysis.questions.map((question, index) =>
-      isQuestionAllowed(question, evidence) ? question : buildQuestionFromEvidence(question, evidence, index)
-    )
+    questions: analysis.questions.map((question, index) => {
+      const sanitized = isQuestionAllowed(question, evidence)
+        ? question
+        : buildQuestionFromEvidence(question, evidence, index, analysis.audience ?? "builder");
+      return {
+        ...sanitized,
+        question: normalizeQuestionCopy(sanitized.question)
+      };
+    })
   };
 }
 
@@ -91,20 +98,26 @@ function hasQuestionCapabilityGap(question: UnderstandingQuestion): boolean {
   return false;
 }
 
-function buildQuestionFromEvidence(question: UnderstandingQuestion, evidence: CodeEvidence[], index: number): UnderstandingQuestion {
+function buildQuestionFromEvidence(
+  question: UnderstandingQuestion,
+  evidence: CodeEvidence[],
+  index: number,
+  audience: NonNullable<AnalysisResult["audience"]>
+): UnderstandingQuestion {
   const type = question.type;
   const selected = selectEvidenceForType(type, evidence);
   const relatedFiles = evidencePaths(selected);
   const primaryPath = selected[0] ? questionSubject(selected[0]) : relatedFiles[0] ?? question.relatedFiles[0] ?? "핵심 파일";
   const secondaryPath = selected[1] ? questionSubject(selected[1]) : relatedFiles[1] ?? primaryPath;
 
-  return {
+  const rebuilt = {
     id: question.id || `q${index + 1}`,
     type,
     question: buildQuestionText(type, primaryPath, secondaryPath),
     relatedFiles,
     evidenceSnippets: selected
   };
+  return applyRepoAudienceLens([rebuilt], audience)[0];
 }
 
 function selectEvidenceForType(type: QuestionType, evidence: CodeEvidence[]): CodeEvidence[] {
@@ -149,7 +162,7 @@ function selectEvidenceForType(type: QuestionType, evidence: CodeEvidence[]): Co
 
 function buildQuestionText(type: QuestionType, primaryPath: string, secondaryPath: string): string {
   if (type === "요청 흐름") {
-    if (primaryPath !== secondaryPath) return `${primaryPath}에서 ${secondaryPath}로 요청 처리가 어떻게 이어지는지 설명해주세요.`;
+    if (primaryPath !== secondaryPath) return `${primaryPath}에서 ${withKoreanDirectionalParticle(secondaryPath)} 요청 처리가 어떻게 이어지는지 설명해주세요.`;
     return `${withKoreanParticle(primaryPath, "은", "는")} 요청 처리에서 어떤 역할을 담당하나요?`;
   }
   if (type === "데이터 흐름") {
@@ -164,6 +177,20 @@ function buildQuestionText(type: QuestionType, primaryPath: string, secondaryPat
   }
   if (primaryPath !== secondaryPath) return `${primaryPath}와 ${secondaryPath}의 역할과 연결 흐름을 설명해주세요.`;
   return `${withKoreanParticle(primaryPath, "은", "는")} 선택된 코드 흐름에서 어떤 역할을 담당하나요?`;
+}
+
+function normalizeQuestionCopy(question: string): string {
+  return question.replaceAll("코드 조각로", "코드 조각으로");
+}
+
+function withKoreanDirectionalParticle(value: string): string {
+  const trimmed = value.trimEnd();
+  const last = trimmed.at(-1);
+  if (!last) return value;
+  const code = last.charCodeAt(0);
+  if (code < 0xac00 || code > 0xd7a3) return `${trimmed}로`;
+  const finalConsonant = (code - 0xac00) % 28;
+  return `${trimmed}${finalConsonant === 0 || finalConsonant === 8 ? "로" : "으로"}`;
 }
 
 function withKoreanParticle(value: string, consonantParticle: string, vowelParticle: string): string {

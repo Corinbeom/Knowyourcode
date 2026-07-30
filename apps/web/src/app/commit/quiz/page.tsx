@@ -10,6 +10,7 @@ import {
   upsertQuizAnswer,
   type QuizSession
 } from "@/lib/analysis-session";
+import { buildFullPathQuestionDisplay } from "@/lib/question-display";
 import type { CodeEvidence, CommitAnalysisResult, QuizAnswer, QuizEvaluationResult } from "@/lib/types";
 
 type QuizState = "answering" | "evaluating" | "error";
@@ -170,7 +171,7 @@ export default function CommitQuizPage() {
                 <p className="section-label">관련 변경 파일</p>
                 <ul>
                   {relatedSnippets.map((snippet, index) => (
-                    <li key={snippet.id}>
+                    <li key={`${snippet.path}:${snippet.id}:${index}`}>
                       <button
                         type="button"
                         className={selectedSnippet?.id === snippet.id ? "is-active" : ""}
@@ -335,40 +336,17 @@ function getRelatedSnippets(
 }
 
 function buildQuestionDisplay(question: string, snippets: CodeEvidence[]): { question: string; paths: string[] } {
-  const paths = [...new Set(snippets.map((snippet) => snippet.path).filter(Boolean))]
-    .filter((path) => path.includes("/") || path.includes("."))
-    .slice(0, 3);
-  let displayQuestion = question;
-
-  for (const path of paths) {
-    displayQuestion = replaceAll(displayQuestion, path, shortPathLabel(path));
-  }
-
-  return {
-    question: displayQuestion,
-    paths: paths.map((path) => shortPathLabel(path))
-  };
+  return buildFullPathQuestionDisplay(question, snippets);
 }
 
 function snippetButtonLabel(snippet: CodeEvidence, snippets: CodeEvidence[], index: number): string {
-  const base = shortPathLabel(snippet.path || snippet.title || "관련 파일");
+  const base = snippet.path || snippet.title || "관련 파일";
   const scope = snippet.title.includes("·") ? snippet.title.split("·").at(-1)?.trim() : "";
   if (scope) return `${base} · ${scope}`;
   const duplicateCount = snippets.filter((item) => item.path === snippet.path).length;
   if (duplicateCount <= 1) return base;
   const occurrence = snippets.slice(0, index + 1).filter((item) => item.path === snippet.path).length;
   return `${base} · ${occurrence}`;
-}
-
-function shortPathLabel(path: string): string {
-  const normalized = path.trim();
-  const parts = normalized.split("/").filter(Boolean);
-  if (parts.length <= 1) return parts[0] ?? normalized;
-  return `${parts.at(-2)}/${parts.at(-1)}`;
-}
-
-function replaceAll(value: string, search: string, replacement: string): string {
-  return value.split(search).join(replacement);
 }
 
 function SiteNav() {

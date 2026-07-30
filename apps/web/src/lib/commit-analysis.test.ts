@@ -48,6 +48,17 @@ describe("commit evidence scope", () => {
 
     expect(context.audience).toBe("review");
     expect(analysis.audience).toBe("review");
+    expect(analysis.questions.every((question) => question.question.includes("실무"))).toBe(true);
+  });
+
+  it("changes fallback question intent for interview audience", () => {
+    const builder = buildFallbackCommitAnalysis(contextFixture("builder"));
+    const interview = buildFallbackCommitAnalysis(contextFixture("interview"));
+
+    expect(interview.questions.map((question) => question.question))
+      .not.toEqual(builder.questions.map((question) => question.question));
+    expect(interview.questions.every((question) => question.question.includes("면접"))).toBe(true);
+    expect(interview.questions.some((question) => question.question.includes("트레이드오프"))).toBe(true);
   });
 
   it("labels same-file hunks by function and starts previews at declarations", () => {

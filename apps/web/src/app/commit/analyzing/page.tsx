@@ -159,6 +159,13 @@ function CommitAnalyzingContent() {
             })}
           </ol>
         </section>
+        {isComplete ? (
+          <div className="analysis-error__actions">
+            <button className="primary-button" type="button" onClick={() => router.push("/commit/quiz")}>
+              커밋 테스트 시작 →
+            </button>
+          </div>
+        ) : null}
         {consentRequired ? <PrivateRepoConsent onAccept={acceptPrivateRepoConsent} /> : null}
         {error ? (
           <div className="analysis-error">
