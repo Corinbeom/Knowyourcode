@@ -11,6 +11,7 @@ from app.services.llm import (
     build_commit_analysis_prompt,
     enforce_commit_question_quality,
     is_question_evidence_aligned,
+    normalize_changed_files,
     normalize_commit_questions,
     refine_commit_question_evidence,
 )
@@ -40,7 +41,58 @@ class CommitEvidenceTest(unittest.TestCase):
         prompt = build_commit_analysis_prompt({**context, "questionCount": 4})
 
         self.assertIn("사용자 목적: interview", prompt)
-        self.assertIn("interview는 설계 의도와 설명력", prompt)
+        self.assertIn("선택한 목적은 질문이 요구하는 사고 행위 자체를 바꿔야 합니다.", prompt)
+        self.assertIn("설계 의도, 책임 경계, 대안의 트레이드오프", prompt)
+        self.assertIn("수정 절차나 운영 체크리스트 중심으로 묻지 마세요.", prompt)
+
+    def test_changed_files_drop_paths_not_present_in_commit_context(self):
+        fallback = [
+            {"path": "app/service.py", "reason": "서비스 변경", "excerpt": "def run(): return True"},
+            {"path": "app/api.py", "reason": "API 변경", "excerpt": "def post(): return run()"},
+        ]
+
+        normalized = normalize_changed_files(
+            [
+                {"path": "notify/discord.py", "reason": "알림 전송"},
+                {"path": "app/service.py", "reason": "실행 흐름 변경"},
+            ],
+            fallback,
+        )
+
+        self.assertEqual([item["path"] for item in normalized], ["app/service.py"])
+        self.assertEqual(normalized[0]["excerpt"], fallback[0]["excerpt"])
+
+    def test_interview_fallback_questions_use_interview_lens(self):
+        changes = sample_commit_changes(
+            [
+                {
+                    "path": "app/service.py",
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 1,
+                    "changes": 3,
+                    "patch": "@@ -1,2 +1,3 @@\n def run(value):\n+    return transform(value)",
+                },
+                {
+                    "path": "app/api.py",
+                    "status": "modified",
+                    "additions": 2,
+                    "deletions": 1,
+                    "changes": 3,
+                    "patch": "@@ -1,2 +1,3 @@\n def post(request):\n+    return run(request.json())",
+                },
+            ]
+        )
+
+        builder = build_fallback_commit_analysis(build_commit_static_context(changes, "builder"))
+        interview = build_fallback_commit_analysis(build_commit_static_context(changes, "interview"))
+
+        self.assertNotEqual(
+            [question["question"] for question in builder["questions"]],
+            [question["question"] for question in interview["questions"]],
+        )
+        self.assertTrue(all("면접" in question["question"] for question in interview["questions"]))
+        self.assertTrue(any("트레이드오프" in question["question"] for question in interview["questions"]))
 
     def test_split_patch_hunks_separates_multiple_hunks(self):
         file = {

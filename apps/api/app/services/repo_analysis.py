@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import ast
 import json
 import re
 
@@ -128,7 +129,7 @@ def build_fallback_repo_analysis(context: dict) -> dict:
                 "README에 적힌 기술 스택이 실제 코드에서 어디에 사용되나요?",
             ],
         },
-        "questions": compact_questions(
+        "questions": apply_repo_audience_lens(compact_questions(
             [
             {
                 "id": "q1",
@@ -166,7 +167,7 @@ def build_fallback_repo_analysis(context: dict) -> dict:
                 "evidenceSnippets": compact_evidence_list(interview_evidence),
             },
             ][:question_count]
-        ),
+        ), context.get("audience", "builder")),
     }
 
 
@@ -206,6 +207,35 @@ def fallback_question_subject(snippet: dict) -> str:
     if re.fullmatch(r"GET|POST|PUT|PATCH|DELETE", scope):
         return f"{path}의 {scope} handler"
     return f"{path}의 {scope} 코드"
+
+
+def apply_repo_audience_lens(questions: list[dict], audience: str) -> list[dict]:
+    if audience == "builder":
+        return questions
+
+    lensed = []
+    for question in questions:
+        snippets = question.get("evidenceSnippets", [])
+        subject = fallback_question_subject(snippets[0]) if snippets else (question.get("relatedFiles") or ["핵심 코드"])[0]
+        question_type = question.get("type")
+        if audience == "interview":
+            texts = {
+                "구조 이해": f"면접에서 {subject}의 책임을 이 구조로 나눈 설계 의도를 어떻게 설명하겠습니까?",
+                "요청 흐름": f"면접에서 {subject}의 실행 순서와 이 흐름을 선택한 이유를 어떻게 설명하겠습니까?",
+                "데이터 흐름": f"면접에서 {subject}의 데이터 처리 책임과 대안의 트레이드오프를 어떻게 설명하겠습니까?",
+                "변경 영향도": f"면접에서 {subject} 변경의 영향 범위와 설계상 트레이드오프를 어떻게 설명하겠습니까?",
+                "면접형": f"면접에서 {subject} 구현 방식의 장단점과 선택 이유를 어떻게 설명하겠습니까?",
+            }
+        else:
+            texts = {
+                "구조 이해": f"실무에서 {subject}를 유지보수할 때 책임 경계를 어떤 코드 근거로 파악하나요?",
+                "요청 흐름": f"실무 장애를 추적할 때 {subject}의 호출·반환 흐름과 영향 범위를 어디까지 확인해야 하나요?",
+                "데이터 흐름": f"실무 배포 전 {subject}의 데이터 처리 결과를 어떤 테스트 근거로 검증해야 하나요?",
+                "변경 영향도": f"실무에서 {subject} 변경을 적용하기 전 영향 범위와 검증 항목을 어떻게 확인하나요?",
+                "면접형": f"실무 코드리뷰에서 {subject} 구현 선택이 적절한지, 승인 전 무엇을 확인해야 하나요?",
+            }
+        lensed.append({**question, "question": texts.get(question_type, question["question"])})
+    return lensed
 
 
 def with_korean_particle(value: str, consonant_particle: str, vowel_particle: str) -> str:
@@ -332,17 +362,64 @@ def find_symbol_start_before(content: str, index: int) -> int | None:
 
 def make_repo_evidence(file: dict, index: int, title: str, excerpt: str, focus: str, question_targets: list[str]) -> dict:
     path = str(file.get("path") or "unknown")
-    quality = classify_repo_evidence(path, title, excerpt)
+    normalized_excerpt = normalize_python_excerpt(path, excerpt)
+    quality = classify_repo_evidence(path, title, normalized_excerpt)
     return {
         "id": f"{sanitize_evidence_id(path)}:{index}",
         "path": path,
         "title": f"{path} · {title}",
         "reason": infer_evidence_reason(path, title, excerpt),
-        "excerpt": excerpt[:MAX_REPO_SNIPPET_LENGTH],
+        "excerpt": normalized_excerpt[:MAX_REPO_SNIPPET_LENGTH],
         "kind": file_layer(path),
         "quality": quality,
-        "score": score_file(file, focus, question_targets) + score_repo_excerpt(title, excerpt),
+        "score": score_file(file, focus, question_targets) + score_repo_excerpt(title, normalized_excerpt),
     }
+
+
+def normalize_python_excerpt(path: str, excerpt: str) -> str:
+    if not path.lower().endswith(".py"):
+        return excerpt
+
+    lines = excerpt.splitlines()
+    has_before_marker = any(line.strip() == OMITTED_BEFORE_MARKER for line in lines)
+    has_after_marker = any(line.strip() == OMITTED_AFTER_MARKER for line in lines)
+    code_lines = [
+        line
+        for line in lines
+        if line.strip() not in {OMITTED_BEFORE_MARKER, OMITTED_AFTER_MARKER}
+    ]
+    candidate = "\n".join(code_lines).strip("\n")
+
+    try:
+        ast.parse(candidate)
+        return python_comment_omission_markers(excerpt)
+    except SyntaxError:
+        if not has_after_marker:
+            return ""
+
+    for end in range(len(code_lines) - 1, 0, -1):
+        candidate = "\n".join(code_lines[:end]).rstrip()
+        if not candidate:
+            continue
+        try:
+            ast.parse(candidate)
+        except SyntaxError:
+            continue
+        parts = []
+        if has_before_marker:
+            parts.append(OMITTED_BEFORE_MARKER)
+        parts.append(candidate)
+        parts.append(OMITTED_AFTER_MARKER)
+        return python_comment_omission_markers("\n".join(parts))
+    return ""
+
+
+def python_comment_omission_markers(excerpt: str) -> str:
+    markers = {OMITTED_BEFORE_MARKER, OMITTED_AFTER_MARKER}
+    return "\n".join(
+        f"# {line.strip()}" if line.strip() in markers else line
+        for line in excerpt.splitlines()
+    )
 
 
 def classify_repo_evidence(path: str, title: str, excerpt: str) -> str:

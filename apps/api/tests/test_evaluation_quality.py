@@ -54,6 +54,22 @@ def constant_question() -> dict:
 
 
 class EvaluationQualityTest(unittest.TestCase):
+    def test_short_code_grounded_answer_is_substantive(self):
+        question = strong_question()
+        answer = "route.ts의 POST가 handle()을 호출해 반환합니다."
+
+        self.assertEqual(classify_answer(answer, question), "substantive")
+        result = build_fallback_quiz_evaluation(
+            {"questions": [question], "contextFiles": []},
+            [{"questionId": "q1", "answer": answer}],
+            False,
+        )
+        self.assertEqual(result["questionEvaluations"][0]["answerType"], "substantive")
+        self.assertNotIn(
+            "파일, symbol, 실행 순서 또는 변경 영향을 실제 코드 근거와 연결해야 합니다.",
+            result["questionEvaluations"][0]["missing"],
+        )
+
     def test_evidence_challenge_phrase_is_classified(self):
         answer = "제공된 근거만으로 실제 분석 과정에 미치는 영향은 확인할 수 없습니다."
 
@@ -342,6 +358,74 @@ class EvaluationQualityTest(unittest.TestCase):
                 )
                 self.assertEqual(evaluation["incorrect"], [])
                 self.assertNotIn(answer, result["weaknesses"])
+
+    def test_substantive_generic_feedback_is_removed(self):
+        first = strong_question("q1")
+        second = {
+            **strong_question("q2"),
+            "question": "src/service/user.py의 load_user가 데이터를 어떻게 조회하나요?",
+            "relatedFiles": ["src/service/user.py"],
+            "evidenceSnippets": [{
+                **strong_question("q2")["evidenceSnippets"][0],
+                "id": "user-load",
+                "path": "src/service/user.py",
+                "title": "src/service/user.py · load_user",
+                "reason": "사용자 조회 흐름",
+                "excerpt": "def load_user(user_id):\n    return repository.find(user_id)",
+                "kind": "service",
+            }],
+        }
+        analysis = {"questions": [first, second], "contextFiles": []}
+        answers = [
+            {
+                "questionId": "q1",
+                "answer": "src/api/route.ts의 POST handler가 request.json으로 입력을 읽고 handle 호출 결과를 반환합니다.",
+            },
+            {
+                "questionId": "q2",
+                "answer": "src/service/user.py의 load_user 함수가 user_id를 받아 repository.find 호출 결과를 반환합니다.",
+            },
+        ]
+        fallback = build_fallback_quiz_evaluation(analysis, answers, False)
+        parsed = {
+            "summary": "parsed",
+            "questionEvaluations": [
+                {
+                    "questionId": "q1",
+                    "score": 72,
+                    "missing": ["src/api/route.ts의 POST에서 확인되는 실제 조건·호출·반환 연결을 답변에 명시해야 합니다."],
+                    "incorrect": [],
+                    "reviewCode": ["src/api/route.ts", "src/api/route.ts"],
+                },
+                {
+                    "questionId": "q2",
+                    "score": 74,
+                    "missing": ["코드 흐름을 더 구체적으로 설명해야 합니다."],
+                    "incorrect": [],
+                },
+            ],
+        }
+
+        result = normalize_quiz_evaluation(parsed, fallback, analysis["questions"])
+        first_missing = result["questionEvaluations"][0]["missing"]
+        second_missing = result["questionEvaluations"][1]["missing"]
+
+        self.assertEqual(first_missing, [])
+        self.assertEqual(second_missing, [])
+        self.assertNotIn("코드 흐름을 더 구체적으로 설명해야 합니다.", result["weaknesses"])
+        self.assertFalse(any("조건·호출·반환" in item for item in result["weaknesses"]))
+        self.assertIn(
+            "POST 요청 처리 흐름",
+            result["questionEvaluations"][0]["betterAnswer"],
+        )
+        self.assertNotIn(
+            "호출, 조건, 반환",
+            result["questionEvaluations"][0]["betterAnswer"],
+        )
+        self.assertEqual(
+            result["questionEvaluations"][0]["reviewCode"],
+            ["src/api/route.ts"],
+        )
 
     def test_response_models_preserve_quality_and_invalid_status(self):
         evidence = CodeEvidence(

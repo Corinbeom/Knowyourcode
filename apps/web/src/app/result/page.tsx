@@ -183,8 +183,8 @@ function ProjectReportView({ analysis }: { analysis: AnalysisResult }) {
           <h3>다시 봐야 할 핵심 파일</h3>
           <p>면접이나 코드 리뷰 전에 우선적으로 열어볼 파일입니다.</p>
         </div>
-        {report.keyFiles.map((file) => (
-          <article key={file.path}>
+        {report.keyFiles.map((file, index) => (
+          <article key={`${file.path}:${index}`}>
             <strong>{file.path}</strong>
             <p>{file.reason}</p>
           </article>
@@ -412,8 +412,8 @@ function InfoBlock({ title, items }: { title: string; items: string[] }) {
     <article className="info-block">
       <h3>{title}</h3>
       <ul>
-        {items.map((item) => (
-          <li key={item}>{item}</li>
+        {[...new Set(items)].map((item, index) => (
+          <li key={`${item}:${index}`}>{item}</li>
         ))}
       </ul>
     </article>

@@ -63,7 +63,7 @@ def build_fallback_commit_analysis(context: dict) -> dict:
             "testSuggestions": ["변경된 기능의 정상 흐름과 예외 흐름을 함께 검증하세요."],
             "changedFiles": key_files,
         },
-        "questions": compact_questions(
+        "questions": apply_commit_audience_lens(compact_questions(
             [
             {
                 "id": "q1",
@@ -94,7 +94,7 @@ def build_fallback_commit_analysis(context: dict) -> dict:
                 "evidenceSnippets": compact_evidence_list([fallback_evidence[3]]),
             },
             ][:question_count]
-        ),
+        ), context.get("audience", "builder")),
     }
 
 
@@ -201,6 +201,33 @@ def commit_evidence_subject(snippet: dict) -> str:
     title = str(snippet.get("title") or "")
     scope = title.split("·", 1)[1].strip() if "·" in title else ""
     return f"{path}의 {scope}" if scope else path
+
+
+def apply_commit_audience_lens(questions: list[dict], audience: str) -> list[dict]:
+    if audience == "builder":
+        return questions
+
+    lensed = []
+    for question in questions:
+        snippets = question.get("evidenceSnippets", [])
+        subject = commit_evidence_subject(snippets[0]) if snippets else (question.get("relatedFiles") or ["변경 코드"])[0]
+        question_type = question.get("type")
+        if audience == "interview":
+            texts = {
+                "변경 의도": f"면접에서 {subject} 변경의 설계 의도와 선택 이유를 어떻게 설명하겠습니까?",
+                "변경 영향도": f"면접에서 {subject} 변경의 책임 경계와 대안의 트레이드오프를 어떻게 설명하겠습니까?",
+                "테스트/리스크": f"면접에서 {subject}의 정상 동작을 어떤 근거로 검증하며 그 테스트 선택 이유를 어떻게 설명하겠습니까?",
+                "리뷰형": f"면접에서 {subject} 구현 방식의 장단점과 다른 대안의 트레이드오프를 어떻게 설명하겠습니까?",
+            }
+        else:
+            texts = {
+                "변경 의도": f"실무 코드리뷰에서 {subject} 변경 의도가 diff로 충분히 드러나는지 어떤 근거로 판단하나요?",
+                "변경 영향도": f"실무에서 {subject} 변경을 반영하기 전 영향 범위를 어디까지 확인해야 하나요?",
+                "테스트/리스크": f"실무 배포 전 {subject}의 정상 동작을 보장하려면 어떤 테스트 근거를 확인해야 하나요?",
+                "리뷰형": f"실무 코드리뷰에서 {subject} 구현 선택이 적절한지, 승인 전 무엇을 확인해야 하나요?",
+            }
+        lensed.append({**question, "question": texts.get(question_type, question["question"])})
+    return lensed
 
 
 def commit_hunk_scope(header: str, excerpt: str) -> str:
