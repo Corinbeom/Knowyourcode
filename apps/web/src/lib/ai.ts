@@ -18,7 +18,8 @@ import type {
   UnderstandingQuestion
 } from "./types";
 import { extractCodeSignals, formatSignalsForPrompt, type CodeSignal } from "./code-signals";
-import type { CommitStaticContext } from "./commit-analysis";
+import { applyCommitAudienceLens, type CommitStaticContext } from "./commit-analysis";
+import { applyRepoAudienceLens } from "./repo-analysis";
 import { sanitizeRepoAnalysis } from "./repo-question-sanitizer";
 
 type StaticContext = {
@@ -48,6 +49,26 @@ type ProviderResult = {
 };
 
 const COMMIT_QUESTION_TYPES: CommitQuestionType[] = ["변경 의도", "변경 영향도", "테스트/리스크", "리뷰형"];
+
+function buildAudienceQuestionGuidance(
+  audience: StaticContext["audience"],
+  questionCount: number
+): string {
+  const requiredCount = Math.max(2, Math.min(questionCount, 3));
+  const common = [
+    "Audience requirements (mandatory):",
+    "선택한 목적은 질문이 요구하는 사고 행위 자체를 바꿔야 합니다. 목적 이름만 덧붙이거나 다른 목적의 질문을 유사하게 재사용하지 마세요.",
+    `전체 질문 중 최소 ${requiredCount}개는 아래 목적별 행동을 직접 요구해야 합니다.`
+  ].join("\n");
+
+  if (audience === "interview") {
+    return `${common}\n설계 의도, 책임 경계, 대안의 트레이드오프를 코드 근거로 설명하게 하세요. 면접관에게 1분 안에 설명하듯 왜 이 구현을 택했는지 묻고, 수정 절차나 운영 체크리스트 중심으로 묻지 마세요.`;
+  }
+  if (audience === "review") {
+    return `${common}\n실무에서 변경을 적용하기 전 확인할 영향 범위, 테스트 근거, 정상·실패 조건, 운영·배포 위험을 판단하게 하세요. 실패 조건은 evidence에 있을 때만 묻고, 일반적인 파일 역할만 묻지 마세요.`;
+  }
+  return `${common}\n직접 수정·운영할 때 필요한 실행 순서, 수정 지점, 디버깅 단서와 변경 위험을 추적하게 하세요. 면접 발표 방식이나 승인 판단을 주된 과제로 묻지 마세요.`;
+}
 
 function formatFocus(focus: AnalysisFocus): string {
   if (focus === "frontend") return "프론트엔드 중심";
@@ -218,7 +239,10 @@ export async function generateAnalysis(
     report: reportResult.report,
     questions: enforceUnderstandingQuestionQuality(questionsResult.questions, fallback.questions, questionContext.evidenceSnippets)
   });
-  return { ...sanitized, questions: finalizeQuestionSet(sanitized.questions, 3) };
+  return {
+    ...sanitized,
+    questions: applyRepoAudienceLens(finalizeQuestionSet(sanitized.questions, 3), context.audience)
+  };
 }
 
 export async function generateCommitAnalysis(
@@ -245,7 +269,7 @@ Commit: ${context.commit.sha}
 Commit message: ${context.commit.message}
 Author: ${context.commit.author}
 사용자 목적: ${context.audience}
-사용자 목적에 맞춰 질문의 강조점을 조정하세요: builder는 수정·운영에 필요한 흐름과 위험, interview는 설계 의도와 설명력, review는 영향 범위·테스트·리뷰 위험을 우선합니다.
+${buildAudienceQuestionGuidance(context.audience, fallback.questions.length)}
 Changed files: ${context.files.length}
 Additions: ${context.totalAdditions}
 Deletions: ${context.totalDeletions}
@@ -316,7 +340,10 @@ Return this exact JSON shape:
       testSuggestions: normalizeStringArray(parsed.report.testSuggestions, fallback.report.testSuggestions).slice(0, 4),
       changedFiles: normalizeCommitChangedFiles(parsed.report.changedFiles, fallback.contextFiles)
     },
-    questions: finalizeQuestionSet(normalizeCommitQuestions(parsed.questions, fallback.questions, eligibleEvidence), 2)
+    questions: applyCommitAudienceLens(
+      finalizeQuestionSet(normalizeCommitQuestions(parsed.questions, fallback.questions, eligibleEvidence), 2),
+      context.audience
+    )
   };
 }
 
@@ -370,7 +397,7 @@ Repository: ${context.repo.url}
 질문 유형: ${formatQuestionTypes(context.questionTypes)}
 관심 기능: ${formatQuestionTargets(context.questionTargets)}
 사용자 목적: ${context.audience}
-builder는 수정·운영 흐름과 위험, interview는 설계 의도와 설명력, review는 영향 범위·테스트·리뷰 위험을 우선하세요.
+${buildAudienceQuestionGuidance(context.audience, fallback.questions.length)}
 Difficulty guide:
 ${buildQuestionLevelGuide(context.questionLevel)}
 
@@ -570,7 +597,7 @@ export async function evaluateAnswer(input: {
     question.relatedFiles,
     `${question.question}\n${input.answer}`
   );
-  const answerType = classifyAnswer(input.answer);
+  const answerType = classifyAnswer(input.answer, question);
   const invalidReason = answerType === "question_challenge" ? invalidQuestionReason(question, input.answer) : null;
   if (invalidReason) return buildInvalidQuestionEvaluation(question, invalidReason);
   if (answerType === "insufficient") return buildInsufficientEvaluation(question, input.answer);
@@ -713,7 +740,7 @@ export function enforceDeterministicQuizGuards(
   const questionEvaluations = analysis.questions.map((question) => {
     const current = evaluation.questionEvaluations.find((item) => item.questionId === question.id);
     const answer = answers.find((item) => item.questionId === question.id)?.answer.trim() ?? "";
-    const answerType = classifyAnswer(answer);
+    const answerType = classifyAnswer(answer, question);
     const invalidReason = answerType === "question_challenge" ? invalidQuestionReason(question, answer) : null;
     if (invalidReason) {
       changed = true;
@@ -722,6 +749,23 @@ export function enforceDeterministicQuizGuards(
     if (answerType === "insufficient") {
       changed = true;
       return { questionId: question.id, ...buildInsufficientEvaluation(question, answer) };
+    }
+    if (answerType === "substantive" && current) {
+      const grounded = ensureEvidenceGroundedFeedback({
+        ...current,
+        answerType,
+        evidenceReferences: current.evidenceReferences?.length
+          ? current.evidenceReferences
+          : questionEvidenceReferences(question)
+      }, current);
+      if (
+        grounded.missing.join("\n") !== current.missing.join("\n")
+        || grounded.incorrect.join("\n") !== current.incorrect.join("\n")
+        || grounded.relatedFiles.join("\n") !== current.relatedFiles.join("\n")
+        || grounded.reviewCode.join("\n") !== current.reviewCode.join("\n")
+        || grounded.betterAnswer !== current.betterAnswer
+      ) changed = true;
+      return grounded;
     }
     if (answerType !== "question_challenge" || !current) return current;
     changed = true;
@@ -803,6 +847,8 @@ Return this exact JSON shape:
 averageScore and each score must be integers from 0 to 100.
 questionEvaluations must include exactly one item per provided questionId.
 reviewFiles and reviewCode must list concrete file paths or symbols to revisit.
+For substantive answers, every missing or incorrect item must name the concrete file path and function/handler scope it refers to.
+Do not repeat the same generic improvement sentence across questions.
 betterAnswer should be a better code explanation, not a generic study tip.`;
 }
 
@@ -1294,20 +1340,38 @@ function buildCommitAnalysisResponseSchema(): Record<string, unknown> {
 
 function normalizeKeyFiles(input: FileSummary[] | undefined, fallback: FileSummary[]): FileSummary[] {
   if (!Array.isArray(input) || !input.length) return fallback.slice(0, 6);
-  return input.slice(0, 8).map((file) => ({
-    path: file.path || "unknown",
-    reason: file.reason || "핵심 파일",
-    excerpt: fallback.find((fallbackFile) => fallbackFile.path === file.path)?.excerpt || ""
-  }));
+  const fallbackByPath = new Map(fallback.map((file) => [file.path.replace(/^\.\//, ""), file]));
+  const seen = new Set<string>();
+  const normalized = input.slice(0, 8).flatMap((file) => {
+    const path = file.path?.replace(/^\.\//, "");
+    const fallbackFile = path ? fallbackByPath.get(path) : undefined;
+    if (!fallbackFile || seen.has(path)) return [];
+    seen.add(path);
+    return [{
+      path: fallbackFile.path,
+      reason: file.reason || fallbackFile.reason || "핵심 파일",
+      excerpt: fallbackFile.excerpt || ""
+    }];
+  });
+  return normalized.length ? normalized : fallback.slice(0, 6);
 }
 
 function normalizeCommitChangedFiles(input: FileSummary[] | undefined, fallback: FileSummary[]): FileSummary[] {
   if (!Array.isArray(input) || !input.length) return fallback.slice(0, 6);
-  return input.slice(0, 8).map((file) => ({
-    path: file.path || "unknown",
-    reason: file.reason || "변경 파일",
-    excerpt: fallback.find((fallbackFile) => fallbackFile.path === file.path)?.excerpt || ""
-  }));
+  const fallbackByPath = new Map(fallback.map((file) => [file.path.replace(/^\.\//, ""), file]));
+  const seen = new Set<string>();
+  const normalized = input.slice(0, 8).flatMap((file) => {
+    const path = file.path?.replace(/^\.\//, "");
+    const fallbackFile = path ? fallbackByPath.get(path) : undefined;
+    if (!fallbackFile || seen.has(path)) return [];
+    seen.add(path);
+    return [{
+      path: fallbackFile.path,
+      reason: file.reason || "변경 파일",
+      excerpt: fallbackFile.excerpt || ""
+    }];
+  });
+  return normalized.length ? normalized : fallback.slice(0, 6);
 }
 
 function normalizeQuestions(
@@ -1437,7 +1501,7 @@ function enforceQuestionQuality<T extends UnderstandingQuestion | CommitQuestion
   const allEvidenceKeys = new Set(evidenceSnippets.map(evidenceIdentity));
 
   return questions.map((question, index) => {
-    let candidate = normalizeQuestionRelatedFiles(question);
+    let candidate = canonicalizeQuestionPaths(normalizeQuestionRelatedFiles(question));
     let signature = questionSignature(candidate);
     const primaryKey = candidate.evidenceSnippets?.[0] ? evidenceIdentity(candidate.evidenceSnippets[0]) : "";
     const combination = (candidate.evidenceSnippets ?? []).map(evidenceIdentity).sort().join("|");
@@ -1446,11 +1510,11 @@ function enforceQuestionQuality<T extends UnderstandingQuestion | CommitQuestion
     const candidatePaths = new Set((candidate.evidenceSnippets ?? []).map((snippet) => snippet.path));
     const hasDisconnectedEvidence = candidatePaths.size > 1 && !evidenceSnippetsConnected(candidate.evidenceSnippets ?? []);
     if (seen.has(signature) || hasExplicitPathEvidenceMismatch(candidate) || hasUnlinkedConstantSubject(candidate) || Boolean(questionCapabilityGap(candidate)) || hasRequestConnectionGap(candidate) || hasDisconnectedEvidence || repeatsEvidence || repeatsCombination) {
-      candidate = normalizeQuestionRelatedFiles(buildFromEvidence(candidate, fallback[index] ?? candidate, evidenceSnippets, usedEvidence, index));
+      candidate = canonicalizeQuestionPaths(normalizeQuestionRelatedFiles(buildFromEvidence(candidate, fallback[index] ?? candidate, evidenceSnippets, usedEvidence, index)));
       signature = questionSignature(candidate);
     }
     if (seen.has(signature)) {
-      candidate = normalizeQuestionRelatedFiles(buildFromEvidence(fallback[index] ?? candidate, fallback[index] ?? candidate, evidenceSnippets, usedEvidence, index));
+      candidate = canonicalizeQuestionPaths(normalizeQuestionRelatedFiles(buildFromEvidence(fallback[index] ?? candidate, fallback[index] ?? candidate, evidenceSnippets, usedEvidence, index)));
       signature = questionSignature(candidate);
     }
     const finalPaths = new Set((candidate.evidenceSnippets ?? []).map((snippet) => snippet.path));
@@ -1633,6 +1697,26 @@ function normalizeQuestionRelatedFiles<T extends UnderstandingQuestion | CommitQ
   return { ...question, relatedFiles: [...new Set(paths)].slice(0, 3) };
 }
 
+export function canonicalizeQuestionPaths<T extends UnderstandingQuestion | CommitQuestion>(question: T): T {
+  let questionText = question.question;
+  const snippets = question.evidenceSnippets ?? [];
+  for (const explicitPath of extractQuestionPaths(questionText)) {
+    const matches = [...new Set(
+      snippets
+        .filter((snippet) => pathMatches(snippet.path, explicitPath))
+        .map((snippet) => snippet.path)
+    )];
+    if (matches.length === 1 && matches[0] !== explicitPath) {
+      questionText = questionText.split(explicitPath).join(matches[0]);
+    }
+  }
+  return { ...question, question: normalizeQuestionCopy(questionText) };
+}
+
+function normalizeQuestionCopy(question: string): string {
+  return question.replaceAll("코드 조각로", "코드 조각으로");
+}
+
 function hasExplicitPathEvidenceMismatch(question: UnderstandingQuestion | CommitQuestion): boolean {
   const explicitPaths = extractQuestionPaths(question.question);
   if (!explicitPaths.length) return false;
@@ -1705,10 +1789,11 @@ function questionPaths(question: UnderstandingQuestion | CommitQuestion): string
 
 function extractQuestionPaths(text: string): string[] {
   const patterns = [
-    /(?:apps?|src|lib|pages|components|api|app|server|client|tests?)\/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+/g,
+    /(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.(?:ts|tsx|js|jsx|py|java|kt|go|rs|json|ya?ml)/g,
     /[A-Za-z0-9_.-]+\.(?:ts|tsx|js|jsx|py|java|kt|go|rs|json|ya?ml)/g
   ];
-  return [...new Set(patterns.flatMap((pattern) => text.match(pattern) ?? []))];
+  const paths = [...new Set(patterns.flatMap((pattern) => text.match(pattern) ?? []))];
+  return paths.filter((path) => !paths.some((other) => path !== other && other.endsWith(path)));
 }
 
 function pathMatches(actualPath: string, expectedPath: string): boolean {
@@ -1829,7 +1914,7 @@ function buildFallbackEvaluation(answer: string, relatedFiles: string[], questio
       "면접에서는 파일명을 먼저 제시한 뒤, 진입점, 처리 흐름, 수정 시 영향 범위를 순서대로 설명하면 답변 신뢰도가 높아집니다.",
     followUpQuestion: "방금 설명한 흐름에서 가장 먼저 실행되는 파일은 무엇이고, 그 근거는 코드의 어느 부분인가요?",
     evaluationStatus: "graded",
-    answerType: classifyAnswer(answer),
+    answerType: classifyAnswer(answer, question),
     invalidReason: "",
     evidenceReferences: references
   }, { reviewCode: relatedFiles, relatedFiles, evidenceReferences: references } as EvaluationResult);
@@ -1838,7 +1923,7 @@ function buildFallbackEvaluation(answer: string, relatedFiles: string[], questio
 function buildFallbackQuizEvaluation(analysis: AnalysisResult, answers: QuizAnswer[]): QuizEvaluationResult {
   const questionEvaluations = analysis.questions.map((question) => {
     const answer = answers.find((item) => item.questionId === question.id)?.answer ?? "";
-    const answerType = classifyAnswer(answer);
+    const answerType = classifyAnswer(answer, question);
     const invalidReason = answerType === "question_challenge" ? invalidQuestionReason(question, answer) : null;
     return {
       questionId: question.id,
@@ -1859,7 +1944,7 @@ function buildFallbackQuizEvaluation(analysis: AnalysisResult, answers: QuizAnsw
     averageScore,
     summary: "답변 전반에서 프로젝트 구조를 설명하려는 방향은 확인되지만, 실제 파일과 흐름을 더 구체적으로 연결해야 합니다.",
     strengths: collectStrengths(questionEvaluations),
-    weaknesses: ["파일명, 실행 순서, 데이터 이동, 수정 영향 범위를 더 구체적으로 연결해야 합니다."],
+    weaknesses: collectWeaknesses(questionEvaluations),
     reviewFiles,
     questionEvaluations
   };
@@ -1868,7 +1953,7 @@ function buildFallbackQuizEvaluation(analysis: AnalysisResult, answers: QuizAnsw
 function buildFallbackCommitQuizEvaluation(analysis: CommitAnalysisResult, answers: QuizAnswer[]): QuizEvaluationResult {
   const questionEvaluations = analysis.questions.map((question) => {
     const answer = answers.find((item) => item.questionId === question.id)?.answer ?? "";
-    const answerType = classifyAnswer(answer);
+    const answerType = classifyAnswer(answer, question);
     const invalidReason = answerType === "question_challenge" ? invalidQuestionReason(question, answer) : null;
     return {
       questionId: question.id,
@@ -1889,13 +1974,16 @@ function buildFallbackCommitQuizEvaluation(analysis: CommitAnalysisResult, answe
     averageScore,
     summary: "답변에서 커밋 변경을 설명하려는 방향은 확인되지만, diff 근거와 영향 범위를 더 구체적으로 연결해야 합니다.",
     strengths: collectStrengths(questionEvaluations),
-    weaknesses: ["변경 의도, 영향 범위, 테스트 리스크를 diff 파일과 더 명확하게 연결해야 합니다."],
+    weaknesses: collectWeaknesses(questionEvaluations),
     reviewFiles,
     questionEvaluations
   };
 }
 
-function classifyAnswer(answer: string): "substantive" | "insufficient" | "question_challenge" {
+function classifyAnswer(
+  answer: string,
+  question?: UnderstandingQuestion | CommitQuestion
+): "substantive" | "insufficient" | "question_challenge" {
   const text = answer.trim();
   if (!text || /^(모르겠|모릅니다|잘\s*모르겠습니다|없음|몰라요|idk|i don't know|unknown)[\s.。!]*$/i.test(text)) {
     return "insufficient";
@@ -1903,10 +1991,28 @@ function classifyAnswer(answer: string): "substantive" | "insufficient" | "quest
   if (/(질문|전제|근거|evidence|파일|문항|코드|정보).{0,40}(틀렸|잘못|부정확|없|아닌|이상|부족|확인할\s*수\s*없|알\s*수\s*없)|invalid question|wrong premise/i.test(text)) {
     return "question_challenge";
   }
+  if (question && isCodeGroundedAnswer(text, question)) {
+    return "substantive";
+  }
   if (text.length >= 40 && /파일|함수|handler|route|service|symbol|실행|호출|반환|조건|변경|영향|src|app|api|def|class/i.test(text)) {
     return "substantive";
   }
   return "insufficient";
+}
+
+function isCodeGroundedAnswer(answer: string, question: UnderstandingQuestion | CommitQuestion): boolean {
+  if (answer.length < 18) return false;
+  const anchors = questionPaths(question).flatMap((path) => [path, path.split("/").at(-1) ?? path]);
+  for (const snippet of question.evidenceSnippets ?? []) {
+    const scope = evidenceScopeTitle(snippet);
+    if (scope && !["code", "request flow", "data flow", "error handling", "file overview"].includes(scope)) {
+      anchors.push(scope);
+    }
+  }
+  const lowered = answer.toLowerCase();
+  const hasAnchor = anchors.some((anchor) => anchor.length >= 2 && lowered.includes(anchor.toLowerCase()));
+  const hasBehavior = /호출|반환|검증|변환|저장|조회|처리|분기|예외|전달|생성|수정|영향|실행|읽|보내|받|\b[A-Za-z_][A-Za-z0-9_]*\s*\(/i.test(answer);
+  return hasAnchor && hasBehavior;
 }
 
 function invalidQuestionReason(question: UnderstandingQuestion | CommitQuestion, answer = ""): string | null {
@@ -2065,26 +2171,54 @@ function questionEvidenceReferences(question?: UnderstandingQuestion | CommitQue
 function buildEvidenceBasedBetterAnswer(question: UnderstandingQuestion | CommitQuestion): string {
   const [first] = questionEvidenceReferences(question);
   if (!first) return "제공된 코드 evidence가 부족해 더 좋은 답변 예시를 만들 수 없습니다.";
-  return `${first.path}의 ${first.scope} scope를 먼저 짚고, 해당 코드에서 확인되는 호출, 조건, 반환 또는 영향 범위를 순서대로 설명해야 합니다.`;
+  return `${first.path}의 ${first.scope}에서 확인되는 '${first.finding}'을 중심으로 질문이 묻는 동작을 실행 순서에 맞춰 설명해야 합니다.`;
 }
 
 function ensureEvidenceGroundedFeedback<T extends EvaluationResult>(evaluation: T, fallback: EvaluationResult): T {
   const references = evaluation.evidenceReferences?.length ? evaluation.evidenceReferences : fallback.evidenceReferences ?? [];
-  const paths = references.map((ref) => ref.path).filter(Boolean);
+  const paths = [...new Set(references.map((ref) => ref.path).filter(Boolean))];
   if (!paths.length) return evaluation;
+  const relatedFiles = [...new Set(evaluation.relatedFiles.filter((path) => paths.includes(path)))];
+  const reviewCode = [...new Set(evaluation.reviewCode.filter((path) => paths.includes(path)))];
   return {
     ...evaluation,
     evidenceReferences: references,
-    relatedFiles: evaluation.relatedFiles.filter((path) => paths.includes(path)).length
-      ? evaluation.relatedFiles.filter((path) => paths.includes(path))
+    relatedFiles: relatedFiles.length
+      ? relatedFiles
       : paths,
-    reviewCode: evaluation.reviewCode.filter((path) => paths.includes(path)).length
-      ? evaluation.reviewCode.filter((path) => paths.includes(path))
+    reviewCode: reviewCode.length
+      ? reviewCode
       : paths.slice(0, 4),
     betterAnswer: paths.some((path) => evaluation.betterAnswer.includes(path))
+      && !/조건\s*[·,/]\s*호출\s*[·,/]\s*반환|호출,\s*조건,\s*반환/.test(evaluation.betterAnswer)
       ? evaluation.betterAnswer
-      : `${paths[0]} 근거를 기준으로 호출, 조건, 반환, 영향 범위를 연결해 설명해야 합니다.`
+      : `${references[0].path}의 ${references[0].scope || "code"}에서 확인되는 '${references[0].finding || "질문 관련 동작"}'을 중심으로 실행 순서를 설명해야 합니다.`,
+    missing: evaluation.answerType === "substantive"
+      ? groundFeedbackItems(evaluation.missing, references)
+      : evaluation.missing,
+    incorrect: evaluation.answerType === "substantive"
+      ? groundFeedbackItems(evaluation.incorrect, references)
+      : evaluation.incorrect
   };
+}
+
+function groundFeedbackItems(
+  items: string[],
+  references: NonNullable<EvaluationResult["evidenceReferences"]>
+): string[] {
+  const first = references[0];
+  if (!first) return items;
+  const anchors = references.flatMap((reference) => [reference.path, reference.scope]).filter((value) => value.length >= 2);
+  const genericPattern = /더\s*구체|구체적으로|실제\s*코드\s*근거|코드\s*흐름|연결해야|함께\s*설명/;
+  const repeatedTemplate = /조건\s*[·,/]\s*호출\s*[·,/]\s*반환/;
+  return [...new Set(items.flatMap((item) => {
+    const text = item.trim();
+    if (!text) return [];
+    const hasAnchor = anchors.some((anchor) => text.includes(anchor));
+    if (repeatedTemplate.test(text) || (genericPattern.test(text) && !hasAnchor)) return [];
+    if (hasAnchor) return [text];
+    return [`${first.path}의 ${first.scope}: ${text}`];
+  }))];
 }
 
 function collectStrengths(items: Array<EvaluationResult | (EvaluationResult & { questionId: string })>): string[] {
@@ -2133,7 +2267,7 @@ function lowScaleDivisor(scores: unknown[]): number | null {
 }
 
 function normalizeStringArray(input: unknown, fallback: string[]): string[] {
-  if (!Array.isArray(input)) return fallback;
+  if (!Array.isArray(input)) return [...new Set(fallback)];
   const values = input.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
-  return values.length ? values : fallback;
+  return values.length ? [...new Set(values)] : [...new Set(fallback)];
 }

@@ -142,8 +142,8 @@ function CommitReportView({ analysis }: { analysis: CommitAnalysisResult }) {
           <h3>변경 파일</h3>
           <p>이번 커밋에서 이해도 검증에 사용한 주요 변경 파일입니다.</p>
         </div>
-        {report.changedFiles.map((file) => (
-          <article key={file.path}>
+        {report.changedFiles.map((file, index) => (
+          <article key={`${file.path}:${index}`}>
             <strong>{file.path}</strong>
             <p>{file.reason}</p>
           </article>
@@ -318,7 +318,7 @@ function InfoBlock({ title, items }: { title: string; items: string[] }) {
     <article className="info-block">
       <h3>{title}</h3>
       <ul>
-        {items.map((item, index) => (
+        {[...new Set(items)].map((item, index) => (
           <li key={`${item}-${index}`}>{item}</li>
         ))}
       </ul>

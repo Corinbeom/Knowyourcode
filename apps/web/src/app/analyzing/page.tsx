@@ -146,6 +146,13 @@ export default function AnalyzingPage() {
           </div>
         </div>
         <AnalysisProgress activeStep={activeStep} isComplete={isComplete} isError={Boolean(error)} />
+        {isComplete ? (
+          <div className="analysis-error__actions">
+            <button className="primary-button" type="button" onClick={() => router.push("/quiz")}>
+              이해도 테스트 시작 →
+            </button>
+          </div>
+        ) : null}
         {consentRequired ? <PrivateRepoConsent onAccept={acceptPrivateRepoConsent} /> : null}
         {error ? (
           <div className="analysis-error">

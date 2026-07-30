@@ -5,6 +5,9 @@ import ssl
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from app.services.commit_analysis import apply_commit_audience_lens
+from app.services.repo_analysis import apply_repo_audience_lens
+
 try:
     import certifi
 except ImportError:  # pragma: no cover - fallback for minimal local environments
@@ -51,6 +54,7 @@ def generate_commit_analysis(context: dict, fallback: dict) -> dict:
     questions = normalize_commit_questions(parsed.get("questions"), fallback["questions"], eligible_evidence)
     questions = refine_commit_question_evidence(questions, fallback["questions"], eligible_evidence)
     questions = finalize_question_set(enforce_commit_question_quality(questions, fallback["questions"], eligible_evidence), 2)
+    questions = apply_commit_audience_lens(questions, context.get("audience", "builder"))
 
     return {
         **fallback,
@@ -101,6 +105,7 @@ def generate_repo_analysis(context: dict, fallback: dict) -> dict:
     questions = normalize_repo_questions(parsed.get("questions"), fallback["questions"], context["questionTypes"], eligible_evidence)
     questions = refine_repo_question_evidence(questions, fallback["questions"], eligible_evidence)
     questions = finalize_question_set(enforce_repo_question_quality(questions, fallback["questions"], eligible_evidence), 3)
+    questions = apply_repo_audience_lens(questions, context.get("audience", "builder"))
 
     return {
         **fallback,
@@ -148,7 +153,7 @@ Repository: {context["repo"]["url"]}
 질문 유형: {", ".join(context["questionTypes"])}
 관심 기능: {", ".join(context["questionTargets"]) if context["questionTargets"] else "전체 기능"}
 사용자 목적: {context.get("audience", "builder")}
-사용자 목적에 맞춰 질문의 강조점을 조정하세요: builder는 수정·운영에 필요한 흐름과 위험, interview는 설계 의도와 설명력, review는 영향 범위·테스트·리뷰 위험을 우선합니다.
+{format_audience_question_guidance(context.get("audience", "builder"), context.get("questionCount", 5))}
 File count analyzed: {context["fileCount"]}
 
 Folder tree:
@@ -202,7 +207,7 @@ Commit: {context["commit"]["sha"]}
 Commit message: {context["commit"]["message"]}
 Author: {context["commit"]["author"]}
 사용자 목적: {context.get("audience", "builder")}
-사용자 목적에 맞춰 질문의 강조점을 조정하세요: builder는 수정·운영에 필요한 흐름과 위험, interview는 설계 의도와 설명력, review는 영향 범위·테스트·리뷰 위험을 우선합니다.
+{format_audience_question_guidance(context.get("audience", "builder"), context.get("questionCount", 4))}
 Changed files: {len(context["files"])}
 Additions: {context["totalAdditions"]}
 Deletions: {context["totalDeletions"]}
@@ -365,6 +370,33 @@ def format_evidence_for_prompt(snippets: list[dict]) -> str:
     )
 
 
+def format_audience_question_guidance(audience: str, question_count: int) -> str:
+    required_count = max(2, min(int(question_count or 0), 3))
+    common = (
+        "Audience requirements (mandatory):\n"
+        "선택한 목적은 질문이 요구하는 사고 행위 자체를 바꿔야 합니다. "
+        "목적 이름만 덧붙이거나 다른 목적의 질문을 유사하게 재사용하지 마세요.\n"
+        f"전체 질문 중 최소 {required_count}개는 아래 목적별 행동을 직접 요구해야 합니다."
+    )
+    if audience == "interview":
+        detail = (
+            "설계 의도, 책임 경계, 대안의 트레이드오프를 코드 근거로 설명하게 하세요. "
+            "면접관에게 1분 안에 설명하듯 왜 이 구현을 택했는지 묻고, "
+            "수정 절차나 운영 체크리스트 중심으로 묻지 마세요."
+        )
+    elif audience == "review":
+        detail = (
+            "실무에서 변경을 적용하기 전 확인할 영향 범위, 테스트 근거, 정상·실패 조건, 운영·배포 위험을 판단하게 하세요. "
+            "실패 조건은 evidence에 있을 때만 묻고, 일반적인 파일 역할만 묻지 마세요."
+        )
+    else:
+        detail = (
+            "직접 수정·운영할 때 필요한 실행 순서, 수정 지점, 디버깅 단서와 변경 위험을 추적하게 하세요. "
+            "면접 발표 방식이나 승인 판단을 주된 과제로 묻지 마세요."
+        )
+    return f"{common}\n{detail}"
+
+
 def parse_json_object(raw: str) -> dict | None:
     text = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
     try:
@@ -391,13 +423,17 @@ def normalize_changed_files(value: object, fallback: list[dict]) -> list[dict]:
     if not isinstance(value, list) or not value:
         return fallback[:6]
     normalized = []
+    seen_paths = set()
     for item in value[:8]:
         if isinstance(item, dict):
-            path = str(item.get("path") or "unknown")
-            fallback_file = next((file for file in fallback if file["path"] == path), {})
+            path = str(item.get("path") or "").removeprefix("./")
+            fallback_file = next((file for file in fallback if str(file.get("path") or "").removeprefix("./") == path), None)
+            if not fallback_file or path in seen_paths:
+                continue
+            seen_paths.add(path)
             normalized.append(
                 {
-                    "path": path,
+                    "path": fallback_file["path"],
                     "reason": str(item.get("reason") or "변경 파일"),
                     "excerpt": fallback_file.get("excerpt", ""),
                 }
@@ -562,7 +598,7 @@ def enforce_question_quality(questions: list[dict], fallback: list[dict], eviden
     all_evidence_keys = {evidence_identity(snippet) for snippet in evidence_snippets}
 
     for index, question in enumerate(questions):
-        candidate = normalize_question_related_files(question)
+        candidate = canonicalize_question_paths(normalize_question_related_files(question))
         signature = question_signature(candidate)
         candidate_snippets = [snippet for snippet in candidate.get("evidenceSnippets", []) if isinstance(snippet, dict)]
         primary_key = evidence_identity(candidate_snippets[0]) if candidate_snippets else ""
@@ -572,13 +608,13 @@ def enforce_question_quality(questions: list[dict], fallback: list[dict], eviden
         repeats_combination = bool(combination) and combination in used_combinations and bool(all_evidence_keys - used_evidence)
         if signature in seen_signatures or has_explicit_path_evidence_mismatch(candidate) or not is_question_evidence_aligned(candidate) or repeats_evidence or repeats_combination:
             candidate = repair_builder(candidate, used_evidence, index)
-            candidate = normalize_question_related_files(candidate)
+            candidate = canonicalize_question_paths(normalize_question_related_files(candidate))
             signature = question_signature(candidate)
 
         if signature in seen_signatures:
             fallback_question = fallback[index] if index < len(fallback) else candidate
             candidate = repair_builder(fallback_question, used_evidence, index)
-            candidate = normalize_question_related_files(candidate)
+            candidate = canonicalize_question_paths(normalize_question_related_files(candidate))
             signature = question_signature(candidate)
 
         candidate_snippets = [snippet for snippet in candidate.get("evidenceSnippets", []) if isinstance(snippet, dict)]
@@ -623,6 +659,25 @@ def normalize_question_related_files(question: dict) -> dict:
     if not paths:
         return question
     return {**question, "relatedFiles": paths[:3]}
+
+
+def canonicalize_question_paths(question: dict) -> dict:
+    snippets = question.get("evidenceSnippets", []) if isinstance(question.get("evidenceSnippets"), list) else []
+    question_text = str(question.get("question") or "")
+    for explicit_path in extract_question_paths(question_text):
+        matches = [
+            str(snippet.get("path") or "")
+            for snippet in snippets
+            if snippet.get("path") and path_matches(snippet.get("path"), explicit_path)
+        ]
+        canonical_paths = list(dict.fromkeys(matches))
+        if len(canonical_paths) == 1 and canonical_paths[0] != explicit_path:
+            question_text = question_text.replace(explicit_path, canonical_paths[0])
+    return {**question, "question": normalize_question_copy(question_text)}
+
+
+def normalize_question_copy(question: str) -> str:
+    return question.replace("코드 조각로", "코드 조각으로")
 
 
 def has_explicit_path_evidence_mismatch(question: dict) -> bool:
@@ -1469,13 +1524,18 @@ def select_judge_candidates(question: dict, evidence_snippets: list[dict]) -> li
 
 def extract_question_paths(text: str) -> list[str]:
     patterns = [
-        r"(?:apps?|src|lib|pages|components|api|app|server|client|tests?)/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+",
+        r"(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+\.(?:ts|tsx|js|jsx|py|java|kt|go|rs|json|yml|yaml)",
         r"[A-Za-z0-9_.-]+\.(?:ts|tsx|js|jsx|py|java|kt|go|rs|json|yml|yaml)",
     ]
     paths = []
     for pattern in patterns:
         paths.extend(re.findall(pattern, text))
-    return list(dict.fromkeys(paths))
+    unique_paths = list(dict.fromkeys(paths))
+    return [
+        path
+        for path in unique_paths
+        if not any(path != other and other.endswith(path) for other in unique_paths)
+    ]
 
 
 def extract_question_keywords(text: str) -> list[str]:
@@ -1572,14 +1632,16 @@ def normalize_key_files(value: object, fallback: list[dict]) -> list[dict]:
     if not isinstance(value, list) or not value:
         return fallback[:6]
     normalized = []
+    seen_paths = set()
     for item in value[:6]:
         if isinstance(item, dict):
-            path = str(item.get("path") or "")
-            fallback_file = next((file for file in fallback if file["path"] == path), {})
-            if path:
+            path = str(item.get("path") or "").removeprefix("./")
+            fallback_file = next((file for file in fallback if str(file.get("path") or "").removeprefix("./") == path), None)
+            if fallback_file and path not in seen_paths:
+                seen_paths.add(path)
                 normalized.append(
                     {
-                        "path": path,
+                        "path": fallback_file["path"],
                         "reason": str(item.get("reason") or fallback_file.get("reason") or "핵심 파일"),
                         "excerpt": fallback_file.get("excerpt", ""),
                     }

@@ -84,7 +84,8 @@ export async function POST(request: Request) {
       context.contextFiles,
       context.tree,
       context.packageInfo,
-      context.evidenceSnippets
+      context.evidenceSnippets,
+      context.audience
     );
     const analysis = await generateAnalysis(context, fallback);
     analysis.audience = normalizeAudience(body.audience);
