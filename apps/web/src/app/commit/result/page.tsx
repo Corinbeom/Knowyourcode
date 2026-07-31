@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { track } from "@vercel/analytics";
 import { TallyFeedbackButton } from "@/app/tally-feedback-button";
 import { loadCommitAnalysisResult, loadCommitQuizSession } from "@/lib/analysis-session";
+import { analysisMethodLabel } from "@/lib/analysis-display";
 import { averageDisplayScore, displayScore, scoreLevel } from "@/lib/evaluation-display";
 import type { AnalysisAudience, CommitAnalysisResult, QuizAnswer, QuizEvaluationResult, QuestionEvaluation } from "@/lib/types";
 
@@ -61,7 +62,7 @@ export default function CommitResultPage() {
                 <div className="focus-chip">커밋 단위</div>
                 <div className="level-chip">+{analysis.totalAdditions} / -{analysis.totalDeletions}</div>
                 <div className={analysis.ai.used ? "ai-chip is-live" : "ai-chip"}>
-                  {analysis.ai.used ? `${analysis.ai.provider} 분석` : "기본 분석"}
+                  {analysisMethodLabel(analysis.ai.used)}
                 </div>
               </div>
             </div>
