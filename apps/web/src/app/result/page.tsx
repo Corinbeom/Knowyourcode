@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { track } from "@vercel/analytics";
 import { loadAnalysisResult, loadQuizSession } from "@/lib/analysis-session";
+import { analysisMethodLabel } from "@/lib/analysis-display";
 import { audienceAdviceTitle, averageDisplayScore, displayScore, scoreLevel } from "@/lib/evaluation-display";
 import { TallyFeedbackButton } from "@/app/tally-feedback-button";
 import type { AnalysisAudience, AnalysisFocus, AnalysisResult, QuestionEvaluation, QuestionLevel, QuestionType, QuizAnswer, QuizEvaluationResult } from "@/lib/types";
@@ -148,7 +149,7 @@ function ProjectReportView({ analysis }: { analysis: AnalysisResult }) {
         <div className="report__badges">
           <div className="score-chip">난이도 {report.difficulty}</div>
           <div className={analysis.ai.used ? "ai-chip is-live" : "ai-chip"}>
-            {analysis.ai.used ? `${analysis.ai.provider} 분석` : "기본 분석"}
+            {analysisMethodLabel(analysis.ai.used)}
           </div>
         </div>
       </div>
