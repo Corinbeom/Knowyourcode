@@ -1,8 +1,16 @@
+import type { AnalysisAudience } from "./types";
+
 type ScoreLevel = {
   label: string;
   shortLabel: string;
   description: string;
 };
+
+export function audienceAdviceTitle(audience: AnalysisAudience): string {
+  if (audience === "interview") return "면접 답변 방향";
+  if (audience === "review") return "실무 설명 방향";
+  return "코드 설명 방향";
+}
 
 export function displayScore(score: number, allScores: number[]): number {
   const divisor = lowScaleDivisor(allScores);
