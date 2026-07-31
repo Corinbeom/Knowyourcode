@@ -9,6 +9,10 @@ export function commitAnalysisTitle(value: string): string {
   return `${parts[0]}/${stripGitSuffix(parts[1])}@${parts[3].slice(0, 7)}`;
 }
 
+export function analysisMethodLabel(used: boolean): string {
+  return used ? "코드 분석 완료" : "기본 분석";
+}
+
 function githubPathParts(value: string): string[] {
   try {
     const url = new URL(value);
