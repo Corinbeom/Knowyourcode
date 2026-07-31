@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { track } from "@vercel/analytics";
 import { loadAnalysisResult, loadQuizSession } from "@/lib/analysis-session";
-import { averageDisplayScore, displayScore, scoreLevel } from "@/lib/evaluation-display";
+import { audienceAdviceTitle, averageDisplayScore, displayScore, scoreLevel } from "@/lib/evaluation-display";
 import { TallyFeedbackButton } from "@/app/tally-feedback-button";
 import type { AnalysisAudience, AnalysisFocus, AnalysisResult, QuestionEvaluation, QuestionLevel, QuestionType, QuizAnswer, QuizEvaluationResult } from "@/lib/types";
 
@@ -245,6 +245,7 @@ function QuizResultView({
           answer={answerMap.get(selectedEvaluation.questionId) ?? ""}
           evaluation={selectedEvaluation}
           questionScores={questionScores}
+          audience={analysis.audience ?? "builder"}
         />
         <button className="question-arrow" type="button" onClick={() => moveQuestion(1)} aria-label="다음 문항">
           &gt;
@@ -260,7 +261,8 @@ function QuestionResultCard({
   type,
   answer,
   evaluation,
-  questionScores
+  questionScores,
+  audience
 }: {
   index: number;
   question: string;
@@ -268,6 +270,7 @@ function QuestionResultCard({
   answer: string;
   evaluation: QuestionEvaluation;
   questionScores: number[];
+  audience: AnalysisAudience;
 }) {
   const level = scoreLevel(displayScore(evaluation.score, questionScores));
   const invalid = isInvalidEvaluation(evaluation);
@@ -301,7 +304,7 @@ function QuestionResultCard({
           <p>{evaluation.betterAnswer}</p>
         </article>
         <article className="wide">
-          <h3>면접 답변 방향</h3>
+          <h3>{audienceAdviceTitle(audience)}</h3>
           <p>{evaluation.interviewAnswerDirection}</p>
         </article>
         <article className="wide">
