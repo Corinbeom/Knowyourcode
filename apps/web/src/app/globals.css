@@ -1106,6 +1106,7 @@ li {
   color: var(--foreground);
   font-size: var(--type-landing-h1);
   line-height: 1.1;
+  word-break: keep-all;
 }
 
 .start-page__header p:not(.section-label) {
@@ -1123,6 +1124,26 @@ li {
   align-items: start;
 }
 
+.start-layout > .start-onboarding {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.start-layout > .start-question-preview {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.start-layout > .security-onboarding {
+  grid-column: 1;
+  grid-row: 3;
+}
+
+.start-layout > .start-form {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+}
+
 .start-onboarding,
 .start-form {
   border: 1px solid var(--border);
@@ -1134,6 +1155,155 @@ li {
 .start-onboarding {
   display: grid;
   gap: 12px;
+}
+
+.start-question-preview {
+  overflow: hidden;
+  border: 1px solid rgba(43, 238, 52, 0.3);
+  border-radius: var(--radius);
+  background: rgba(24, 24, 24, 0.9);
+}
+
+.start-question-preview__chrome {
+  min-height: 38px;
+  padding: 0 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(20, 20, 20, 0.82);
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+}
+
+.start-question-preview__chrome small {
+  margin-left: auto;
+  font: inherit;
+}
+
+.start-question-preview__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 0 14px rgba(43, 238, 52, 0.65);
+}
+
+.start-question-preview__body {
+  padding: 16px;
+}
+
+.start-question-preview__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.start-question-preview__heading p {
+  margin: 0;
+}
+
+.start-question-preview__heading > span {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+}
+
+.start-question-preview h3 {
+  margin: 10px 0 14px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.start-preview-code {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #101310;
+}
+
+.start-preview-code > div {
+  padding: 8px 10px;
+  display: grid;
+  gap: 3px;
+  border-bottom: 1px solid var(--border);
+}
+
+.start-preview-code span,
+.start-preview-answer span,
+.start-preview-feedback span {
+  color: var(--primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  font-weight: 900;
+}
+
+.start-preview-code > div code {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start-preview-code pre {
+  margin: 0;
+  padding: 10px;
+  overflow-x: auto;
+  color: #d1fae5;
+  font-size: 10px;
+  line-height: 1.65;
+}
+
+.start-preview-answer {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px dashed rgba(156, 163, 175, 0.3);
+  border-radius: 8px;
+}
+
+.start-preview-answer p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.start-preview-feedback {
+  margin-top: 10px;
+  padding: 11px;
+  border: 1px solid rgba(43, 238, 52, 0.24);
+  border-radius: 8px;
+  background: rgba(43, 238, 52, 0.055);
+}
+
+.start-preview-feedback > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.start-preview-feedback strong {
+  color: var(--primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 22px;
+}
+
+.start-preview-feedback p {
+  margin: 7px 0;
+  color: var(--foreground);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.start-preview-feedback small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
 }
 
 .start-mode-card {
@@ -1216,6 +1386,7 @@ li {
   color: var(--foreground);
   font-size: var(--type-section-h2);
   line-height: 1.2;
+  word-break: keep-all;
 }
 
 .start-form p:not(.section-label) {
@@ -3427,6 +3598,19 @@ textarea:focus,
   .start-layout {
     grid-template-columns: 1fr;
   }
+
+  .start-layout > .start-onboarding,
+  .start-layout > .start-question-preview,
+  .start-layout > .security-onboarding,
+  .start-layout > .start-form {
+    grid-column: auto;
+    grid-row: auto;
+  }
+
+  .start-layout > .start-onboarding { order: 1; }
+  .start-layout > .start-form { order: 2; }
+  .start-layout > .start-question-preview { order: 3; }
+  .start-layout > .security-onboarding { order: 4; }
 
   .login-page {
     grid-template-columns: 1fr;

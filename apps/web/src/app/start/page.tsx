@@ -17,6 +17,7 @@ import {
   type StartMode
 } from "@/lib/start-resume";
 import { AuthButton } from "../auth-button";
+import { StartQuestionPreview } from "./start-question-preview";
 
 const MODE_GUIDES = {
   project: {
@@ -246,8 +247,10 @@ export default function StartPage() {
               meta="질문 2~4개 · 변경 의도/리스크"
               onSelect={selectMode}
             />
-            <SecurityOnboarding />
           </section>
+
+          <StartQuestionPreview mode={mode} audience={audience} />
+          <SecurityOnboarding />
 
           <form className="start-form" onSubmit={handleSubmit}>
             <div>
