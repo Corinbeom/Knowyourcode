@@ -6,12 +6,16 @@ declare module "next-auth" {
   interface User {
     githubId?: string;
     githubLogin?: string;
+    analyticsId?: string;
+    isInternal?: boolean;
   }
 
   interface Session {
     user: {
       githubId: string;
       githubLogin: string;
+      analyticsId: string;
+      isInternal: boolean;
     } & DefaultSession["user"];
   }
 }
@@ -21,5 +25,7 @@ declare module "next-auth/jwt" {
     githubId?: string;
     githubLogin?: string;
     githubAccessToken?: string;
+    analyticsId?: string;
+    isInternal?: boolean;
   }
 }

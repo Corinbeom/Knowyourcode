@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { track } from "@vercel/analytics";
 import { loadAnalysisResult, loadQuizSession } from "@/lib/analysis-session";
 import { analysisMethodLabel } from "@/lib/analysis-display";
+import { captureProductEvent } from "@/lib/product-analytics";
 import { audienceAdviceTitle, averageDisplayScore, displayScore, scoreLevel } from "@/lib/evaluation-display";
 import { TallyFeedbackButton } from "@/app/tally-feedback-button";
 import type { AnalysisAudience, AnalysisFocus, AnalysisResult, QuestionEvaluation, QuestionLevel, QuestionType, QuizAnswer, QuizEvaluationResult } from "@/lib/types";
@@ -34,6 +35,12 @@ export default function ResultPage() {
     setAnswers(storedQuiz.answers);
     setEvaluation(storedQuiz.evaluation);
     track("result_viewed", { averageScore: storedQuiz.evaluation.averageScore });
+    captureProductEvent("result_viewed", {
+      mode: "project",
+      audience: storedAnalysis.audience ?? "builder",
+      authenticated: true,
+      source: "result"
+    });
   }, [router]);
 
   const answerMap = useMemo(

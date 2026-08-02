@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn, useSession } from "next-auth/react";
 import { AuthButton } from "../auth-button";
+import { beginGithubLogin, captureProductEvent } from "@/lib/product-analytics";
 import {
   DEFAULT_QUESTION_TYPES,
   type AnalysisSetup,
@@ -16,6 +17,7 @@ import type { AnalysisFocus, QuestionLevel, QuestionType } from "@/lib/types";
 export default function SetupPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
+  const setupViewTrackedRef = useRef(false);
   const [setup, setSetup] = useState<AnalysisSetup | null>(null);
   const [quota, setQuota] = useState<QuotaStatus | null>(null);
   const [quotaError, setQuotaError] = useState("");
@@ -35,6 +37,17 @@ export default function SetupPage() {
     }
     setSetup(stored);
   }, [router]);
+
+  useEffect(() => {
+    if (!setup || status === "loading" || setupViewTrackedRef.current) return;
+    setupViewTrackedRef.current = true;
+    captureProductEvent("setup_viewed", {
+      mode: "project",
+      audience: setup.audience ?? "builder",
+      authenticated: Boolean(session?.user?.githubId),
+      source: "setup"
+    });
+  }, [session?.user?.githubId, setup, status]);
 
   useEffect(() => {
     if (!session?.user?.githubId) {
@@ -99,6 +112,12 @@ export default function SetupPage() {
     if (!setup?.url) return;
     if (!session?.user?.githubId) {
       setIsSubmitting(true);
+      beginGithubLogin({
+        mode: "project",
+        audience: setup.audience ?? "builder",
+        authenticated: false,
+        source: "setup"
+      });
       signIn("github");
       return;
     }

@@ -6,6 +6,7 @@ import { signIn } from "next-auth/react";
 import { track } from "@vercel/analytics";
 import { loadAnalysisSetup, saveAnalysisResult, type AnalysisSetup } from "@/lib/analysis-session";
 import { repoAnalysisTitle } from "@/lib/analysis-display";
+import { beginGithubLogin, captureProductEvent } from "@/lib/product-analytics";
 
 const ANALYSIS_STEPS = [
   {
@@ -38,6 +39,7 @@ const ANALYSIS_STEPS = [
 export default function AnalyzingPage() {
   const router = useRouter();
   const startedRef = useRef(false);
+  const analyticsStartedRef = useRef(false);
   const [setup, setSetup] = useState<AnalysisSetup | null>(null);
   const [activeStep, setActiveStep] = useState(0);
   const [isComplete, setIsComplete] = useState(false);
@@ -58,23 +60,33 @@ export default function AnalyzingPage() {
   useEffect(() => {
     if (!setup || startedRef.current) return;
     startedRef.current = true;
+    const currentSetup = setup;
 
     const interval = window.setInterval(() => {
       setActiveStep((step) => Math.min(step + 1, ANALYSIS_STEPS.length - 1));
     }, 1400);
 
     async function analyze() {
+      if (!analyticsStartedRef.current) {
+        analyticsStartedRef.current = true;
+        captureProductEvent("analysis_started", {
+          mode: "project",
+          audience: currentSetup.audience ?? "builder",
+          authenticated: true,
+          source: "analyzing"
+        });
+      }
       const response = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          url: setup?.url,
-          focus: setup?.focus,
-          questionLevel: setup?.questionLevel,
-          questionTypes: setup?.questionTypes,
-          questionTargets: setup?.questionTargets,
-          privateRepoConsent: privateRepoConsent || setup?.privateRepoConsent === true,
-          audience: setup?.audience ?? "builder"
+          url: currentSetup.url,
+          focus: currentSetup.focus,
+          questionLevel: currentSetup.questionLevel,
+          questionTypes: currentSetup.questionTypes,
+          questionTargets: currentSetup.questionTargets,
+          privateRepoConsent: privateRepoConsent || currentSetup.privateRepoConsent === true,
+          audience: currentSetup.audience ?? "builder"
         })
       });
       const data = await response.json();
@@ -82,6 +94,12 @@ export default function AnalyzingPage() {
       if (!response.ok) {
         if (data.code === "GITHUB_REAUTH_REQUIRED") {
           window.clearInterval(interval);
+          beginGithubLogin({
+            mode: "project",
+            audience: currentSetup.audience ?? "builder",
+            authenticated: true,
+            source: "analyzing"
+          });
           await signIn("github", { callbackUrl: window.location.href });
           return;
         }
@@ -97,8 +115,14 @@ export default function AnalyzingPage() {
 
       saveAnalysisResult(data.analysis);
       track("analysis_completed", {
-        focus: setup?.focus ?? "balanced",
-        questionLevel: setup?.questionLevel ?? "standard"
+        focus: currentSetup.focus,
+        questionLevel: currentSetup.questionLevel
+      });
+      captureProductEvent("analysis_completed", {
+        mode: "project",
+        audience: currentSetup.audience ?? "builder",
+        authenticated: true,
+        source: "analyzing"
       });
       window.clearInterval(interval);
       setActiveStep(ANALYSIS_STEPS.length - 1);

@@ -1,10 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn, useSession } from "next-auth/react";
 import { track } from "@vercel/analytics";
 import { DEFAULT_QUESTION_TYPES, saveAnalysisSetup } from "@/lib/analysis-session";
+import { beginGithubLogin, captureProductEvent } from "@/lib/product-analytics";
 import type { AnalysisAudience } from "@/lib/types";
 import { effectiveRemaining, formatResetTime, type QuotaStatus } from "@/lib/quota";
 import { AuthButton } from "../auth-button";
@@ -66,6 +67,7 @@ const AUDIENCE_OPTIONS: {
 export default function StartPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
+  const startViewTrackedRef = useRef(false);
   const [mode, setMode] = useState<StartMode>("project");
   const [url, setUrl] = useState("");
   const [quota, setQuota] = useState<QuotaStatus | null>(null);
@@ -76,6 +78,17 @@ export default function StartPage() {
   const guide = MODE_GUIDES[mode];
   const analysisRemaining = effectiveRemaining(quota?.analysis);
   const isQuotaExhausted = analysisRemaining !== null && analysisRemaining <= 0;
+
+  useEffect(() => {
+    if (status === "loading" || startViewTrackedRef.current) return;
+    startViewTrackedRef.current = true;
+    captureProductEvent("start_viewed", {
+      mode,
+      audience,
+      authenticated: Boolean(session?.user?.githubId),
+      source: "start"
+    });
+  }, [audience, mode, session?.user?.githubId, status]);
 
   useEffect(() => {
     if (!session?.user?.githubId) {
@@ -107,8 +120,16 @@ export default function StartPage() {
     const trimmedUrl = url.trim();
     if (!trimmedUrl) return;
 
+    captureProductEvent("start_submitted", {
+      mode,
+      audience,
+      authenticated: Boolean(session?.user?.githubId),
+      source: "start"
+    });
+
     if (!session?.user?.githubId) {
       track("login_required", { source: "start", mode });
+      beginGithubLogin({ mode, audience, authenticated: false, source: "start" });
       signIn("github");
       return;
     }
@@ -275,6 +296,7 @@ function SecurityOnboarding() {
         <li>코드 조각과 답변은 AI 분석/평가를 위해 LLM provider로 전송될 수 있습니다.</li>
         <li>민감 파일과 token-like 값은 분석 전에 제외하거나 [REDACTED]로 마스킹합니다.</li>
         <li>분석 결과와 답변은 서버 DB에 저장하지 않고 현재 브라우저 세션에 임시 보관합니다.</li>
+        <li>화면 진행 단계와 선택 모드 같은 비식별 이용 이벤트만 수집하며, 저장소 URL·코드·답변은 제품 분석 도구로 보내지 않습니다.</li>
         <li>private repository 분석 시 GitHub 권한과 코드의 AI 전송 안내 동의를 별도로 확인합니다.</li>
       </ul>
     </section>

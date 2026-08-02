@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { signIn, signOut, useSession } from "next-auth/react";
+import { beginGithubLogin, resetProductAnalytics } from "@/lib/product-analytics";
 
 export function AuthButton() {
   const { data: session, status } = useSession();
@@ -12,7 +13,10 @@ export function AuthButton() {
 
   if (!session?.user?.githubId) {
     return (
-      <button className="auth-button" type="button" onClick={() => signIn("github")}>
+      <button className="auth-button" type="button" onClick={() => {
+        beginGithubLogin({ source: "auth_button", authenticated: false });
+        signIn("github");
+      }}>
         GitHub 로그인
       </button>
     );
@@ -26,7 +30,10 @@ export function AuthButton() {
         <span>{session.user.githubLogin.slice(0, 1).toUpperCase()}</span>
       )}
       <strong>{session.user.githubLogin}</strong>
-      <button type="button" onClick={() => signOut()}>
+      <button type="button" onClick={() => {
+        resetProductAnalytics();
+        signOut();
+      }}>
         로그아웃
       </button>
     </div>

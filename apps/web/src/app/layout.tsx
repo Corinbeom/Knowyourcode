@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import Script from "next/script";
 import { Analytics } from "@vercel/analytics/next";
 import { AppSessionProvider } from "./session-provider";
+import { ProductAnalyticsIdentity } from "./product-analytics-identity";
 import "./globals.css";
 
 const pretendard = localFont({
@@ -85,6 +86,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="ko" className={pretendard.variable}>
       <body>
         <AppSessionProvider>
+          <ProductAnalyticsIdentity />
           {children}
           <Script src="https://tally.so/widgets/embed.js" strategy="afterInteractive" />
           <Analytics />
