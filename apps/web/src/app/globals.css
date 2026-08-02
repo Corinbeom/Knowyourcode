@@ -201,6 +201,193 @@ li {
   font-size: 11px;
 }
 
+.login-brand {
+  text-decoration: none;
+}
+
+.login-nav__status {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.login-page {
+  width: min(1060px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 78px 0 96px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(360px, 0.88fr);
+  gap: 52px;
+  align-items: start;
+}
+
+.login-page__intro h1 {
+  margin: 0;
+  font-size: clamp(42px, 5vw, 64px);
+  line-height: 1.08;
+  letter-spacing: -0.045em;
+}
+
+.login-page__intro > p:not(.section-label) {
+  max-width: 650px;
+  margin: 22px 0 0;
+  color: var(--muted);
+  font-size: 17px;
+}
+
+.login-reasons {
+  margin-top: 38px;
+  border-top: 1px solid var(--border);
+}
+
+.login-reasons article {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  gap: 14px;
+  padding: 20px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.login-reasons article > span {
+  color: var(--primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.login-reasons h2 {
+  margin: 0 0 5px;
+  font-size: 16px;
+}
+
+.login-reasons p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.login-card {
+  position: sticky;
+  top: 92px;
+  overflow: hidden;
+  border: 1px solid rgba(43, 238, 52, 0.34);
+  border-radius: 14px;
+  background: rgba(24, 24, 24, 0.94);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.28);
+}
+
+.login-card__chrome {
+  min-height: 42px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(20, 20, 20, 0.82);
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+
+.login-card__signal {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--primary);
+  box-shadow: 0 0 16px rgba(43, 238, 52, 0.7);
+}
+
+.login-card__body {
+  padding: 26px;
+}
+
+.login-card__body h2 {
+  margin: 6px 0 10px;
+  font-size: 28px;
+}
+
+.login-card__body > p:not(.section-label) {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.login-resume {
+  margin-top: 20px;
+  padding: 14px;
+  display: grid;
+  gap: 5px;
+  border: 1px solid rgba(43, 238, 52, 0.32);
+  border-radius: 9px;
+  background: rgba(43, 238, 52, 0.07);
+}
+
+.login-resume span,
+.login-resume small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.login-resume span {
+  color: var(--primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 900;
+}
+
+.login-resume strong {
+  font-size: 14px;
+}
+
+.login-permissions {
+  margin: 22px 0;
+  display: grid;
+  gap: 0;
+}
+
+.login-permissions > div {
+  padding: 11px 0;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.login-permissions > div:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.login-permissions dt {
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.login-permissions dd {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.login-card__button {
+  width: 100%;
+}
+
+.login-back {
+  margin-top: 15px;
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+  text-decoration: none;
+}
+
+.login-back:hover,
+.login-back:focus-visible {
+  color: var(--foreground);
+}
+
 .quota-notice {
   margin: 0;
   padding: 12px 14px;
@@ -3241,6 +3428,16 @@ textarea:focus,
     grid-template-columns: 1fr;
   }
 
+  .login-page {
+    grid-template-columns: 1fr;
+    gap: 34px;
+  }
+
+  .login-card {
+    position: static;
+    width: min(100%, 620px);
+  }
+
   .preview-card__body,
   .report-grid,
   .flow-grid,
@@ -3667,6 +3864,27 @@ textarea:focus,
 }
 
 @media (max-width: 620px) {
+  .login-page {
+    padding: 44px 0 68px;
+  }
+
+  .login-page__intro h1 {
+    font-size: 38px;
+  }
+
+  .login-page__intro > p:not(.section-label) {
+    font-size: 15px;
+  }
+
+  .login-card__body {
+    padding: 20px;
+  }
+
+  .login-nav {
+    align-items: center;
+    flex-direction: row;
+  }
+
   .audience-card-grid {
     grid-template-columns: 1fr;
   }

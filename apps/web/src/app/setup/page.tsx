@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { signIn, useSession } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import { AuthButton } from "../auth-button";
-import { beginGithubLogin, captureProductEvent } from "@/lib/product-analytics";
+import { captureProductEvent } from "@/lib/product-analytics";
 import {
   DEFAULT_QUESTION_TYPES,
   type AnalysisSetup,
@@ -112,14 +112,8 @@ export default function SetupPage() {
     if (!setup?.url) return;
     if (!session?.user?.githubId) {
       setIsSubmitting(true);
-      beginGithubLogin({
-        mode: "project",
-        audience: setup.audience ?? "builder",
-        authenticated: false,
-        source: "setup"
-      });
       saveAnalysisSetup(setup);
-      void signIn("github", { callbackUrl: "/setup" });
+      router.push("/login?source=setup");
       return;
     }
     if (isQuotaExhausted) return;

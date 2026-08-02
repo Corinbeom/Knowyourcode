@@ -2,10 +2,10 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { signIn, useSession } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import { track } from "@vercel/analytics";
 import { DEFAULT_QUESTION_TYPES, saveAnalysisSetup } from "@/lib/analysis-session";
-import { beginGithubLogin, captureProductEvent } from "@/lib/product-analytics";
+import { captureProductEvent } from "@/lib/product-analytics";
 import type { AnalysisAudience } from "@/lib/types";
 import { effectiveRemaining, formatResetTime, type QuotaStatus } from "@/lib/quota";
 import {
@@ -205,8 +205,7 @@ export default function StartPage() {
         return;
       }
       track("login_required", { source: "start", mode });
-      beginGithubLogin({ mode, audience, authenticated: false, source: "start" });
-      void signIn("github", { callbackUrl: "/start" });
+      router.push("/login?source=start");
       return;
     }
     if (isQuotaExhausted) return;

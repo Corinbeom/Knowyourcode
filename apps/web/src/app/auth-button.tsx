@@ -1,10 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import { signIn, signOut, useSession } from "next-auth/react";
-import { beginGithubLogin, resetProductAnalytics } from "@/lib/product-analytics";
+import { useRouter } from "next/navigation";
+import { signOut, useSession } from "next-auth/react";
+import { resetProductAnalytics } from "@/lib/product-analytics";
 
 export function AuthButton() {
+  const router = useRouter();
   const { data: session, status } = useSession();
 
   if (status === "loading") {
@@ -13,10 +15,7 @@ export function AuthButton() {
 
   if (!session?.user?.githubId) {
     return (
-      <button className="auth-button" type="button" onClick={() => {
-        beginGithubLogin({ source: "auth_button", authenticated: false });
-        signIn("github");
-      }}>
+      <button className="auth-button" type="button" onClick={() => router.push("/login?source=auth_button")}>
         GitHub 로그인
       </button>
     );
