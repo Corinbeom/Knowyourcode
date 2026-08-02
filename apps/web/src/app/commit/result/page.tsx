@@ -6,6 +6,7 @@ import { track } from "@vercel/analytics";
 import { TallyFeedbackButton } from "@/app/tally-feedback-button";
 import { loadCommitAnalysisResult, loadCommitQuizSession } from "@/lib/analysis-session";
 import { analysisMethodLabel } from "@/lib/analysis-display";
+import { captureProductEvent } from "@/lib/product-analytics";
 import { averageDisplayScore, displayScore, scoreLevel } from "@/lib/evaluation-display";
 import type { AnalysisAudience, CommitAnalysisResult, QuizAnswer, QuizEvaluationResult, QuestionEvaluation } from "@/lib/types";
 
@@ -32,6 +33,12 @@ export default function CommitResultPage() {
     setAnswers(storedQuiz.answers);
     setEvaluation(storedQuiz.evaluation);
     track("commit_result_viewed", { averageScore: storedQuiz.evaluation.averageScore });
+    captureProductEvent("result_viewed", {
+      mode: "commit",
+      audience: storedAnalysis.audience ?? "builder",
+      authenticated: true,
+      source: "result"
+    });
   }, [router]);
 
   const answerMap = useMemo(() => new Map(answers.map((answer) => [answer.questionId, answer.answer])), [answers]);

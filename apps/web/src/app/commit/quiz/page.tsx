@@ -11,6 +11,7 @@ import {
   type QuizSession
 } from "@/lib/analysis-session";
 import { buildFullPathQuestionDisplay } from "@/lib/question-display";
+import { captureProductEvent } from "@/lib/product-analytics";
 import type { CodeEvidence, CommitAnalysisResult, QuizAnswer, QuizEvaluationResult } from "@/lib/types";
 
 type QuizState = "answering" | "evaluating" | "error";
@@ -18,6 +19,7 @@ type QuizState = "answering" | "evaluating" | "error";
 export default function CommitQuizPage() {
   const router = useRouter();
   const quizTopRef = useRef<HTMLDivElement | null>(null);
+  const quizStartedRef = useRef(false);
   const [analysis, setAnalysis] = useState<CommitAnalysisResult | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<QuizAnswer[]>([]);
@@ -41,6 +43,16 @@ export default function CommitQuizPage() {
     setCurrentIndex(nextIndex);
     setAnswers(nextAnswers);
     setAnswerDraft(nextAnswers.find((answer) => answer.questionId === storedAnalysis.questions[nextIndex]?.id)?.answer ?? "");
+
+    if (!quizStartedRef.current) {
+      quizStartedRef.current = true;
+      captureProductEvent("quiz_started", {
+        mode: "commit",
+        audience: storedAnalysis.audience ?? "builder",
+        authenticated: true,
+        source: "quiz"
+      });
+    }
 
     if (storedQuiz?.evaluation) {
       router.replace("/commit/result");
