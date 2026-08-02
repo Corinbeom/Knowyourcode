@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { signIn, useSession } from "next-auth/react";
 import { track } from "@vercel/analytics";
@@ -8,9 +8,15 @@ import { DEFAULT_QUESTION_TYPES, saveAnalysisSetup } from "@/lib/analysis-sessio
 import { beginGithubLogin, captureProductEvent } from "@/lib/product-analytics";
 import type { AnalysisAudience } from "@/lib/types";
 import { effectiveRemaining, formatResetTime, type QuotaStatus } from "@/lib/quota";
+import {
+  clearPendingStart,
+  consumePendingStart,
+  loadPendingStart,
+  savePendingStart,
+  type StartDraft,
+  type StartMode
+} from "@/lib/start-resume";
 import { AuthButton } from "../auth-button";
-
-type StartMode = "project" | "commit";
 
 const MODE_GUIDES = {
   project: {
@@ -73,11 +79,76 @@ export default function StartPage() {
   const [quota, setQuota] = useState<QuotaStatus | null>(null);
   const [quotaError, setQuotaError] = useState("");
   const [isCheckingRepository, setIsCheckingRepository] = useState(false);
-  const [pendingPrivateCommitUrl, setPendingPrivateCommitUrl] = useState("");
+  const [pendingPrivateCommit, setPendingPrivateCommit] = useState<StartDraft | null>(null);
   const [audience, setAudience] = useState<AnalysisAudience>("builder");
+  const resumeAttempted = useRef(false);
   const guide = MODE_GUIDES[mode];
   const analysisRemaining = effectiveRemaining(quota?.analysis);
   const isQuotaExhausted = analysisRemaining !== null && analysisRemaining <= 0;
+
+  const startCommitAnalysis = useCallback((commitUrl: string, selectedAudience: AnalysisAudience, privateRepoConsent = false) => {
+    track("commit_submitted", { source: "start" });
+    const consent = privateRepoConsent ? "&privateRepoConsent=1" : "";
+    router.push(`/commit/analyzing?url=${encodeURIComponent(commitUrl)}${consent}&audience=${selectedAudience}`);
+  }, [router]);
+
+  const continueAuthenticatedStart = useCallback(async (draft: StartDraft) => {
+    if (draft.mode === "project") {
+      track("repo_submitted", { source: "start" });
+      saveAnalysisSetup({
+        url: draft.url,
+        focus: "balanced",
+        questionLevel: "standard",
+        questionTypes: DEFAULT_QUESTION_TYPES,
+        questionTargets: "",
+        privateRepoConsent: false,
+        audience: draft.audience
+      });
+      router.push("/setup");
+      return;
+    }
+
+    setIsCheckingRepository(true);
+    try {
+      const response = await fetch("/api/repository-access", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: draft.url, mode: draft.mode })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "저장소 접근 권한을 확인하지 못했습니다.");
+
+      if (data.private === true) {
+        setPendingPrivateCommit(draft);
+        return;
+      }
+      startCommitAnalysis(draft.url, draft.audience);
+    } catch (error) {
+      setQuotaError(error instanceof Error ? error.message : "저장소 접근 권한을 확인하지 못했습니다.");
+    } finally {
+      setIsCheckingRepository(false);
+    }
+  }, [router, startCommitAnalysis]);
+
+  useEffect(() => {
+    const pending = loadPendingStart();
+    if (!pending) return;
+    setMode(pending.mode);
+    setUrl(pending.url);
+    setAudience(pending.audience);
+  }, []);
+
+  useEffect(() => {
+    if (status !== "authenticated" || resumeAttempted.current) return;
+    const pending = consumePendingStart();
+    if (!pending) return;
+
+    resumeAttempted.current = true;
+    setMode(pending.mode);
+    setUrl(pending.url);
+    setAudience(pending.audience);
+    void continueAuthenticatedStart(pending);
+  }, [continueAuthenticatedStart, status]);
 
   useEffect(() => {
     if (status === "loading" || startViewTrackedRef.current) return;
@@ -126,56 +197,21 @@ export default function StartPage() {
       authenticated: Boolean(session?.user?.githubId),
       source: "start"
     });
+    const draft = { url: trimmedUrl, mode, audience } satisfies StartDraft;
 
     if (!session?.user?.githubId) {
+      if (!savePendingStart(draft)) {
+        setQuotaError("로그인 후 입력을 복원하지 못했습니다. 브라우저 저장소 사용을 허용한 뒤 다시 시도해주세요.");
+        return;
+      }
       track("login_required", { source: "start", mode });
       beginGithubLogin({ mode, audience, authenticated: false, source: "start" });
-      signIn("github");
+      void signIn("github", { callbackUrl: "/start" });
       return;
     }
     if (isQuotaExhausted) return;
-
-    if (mode === "project") {
-      track("repo_submitted", { source: "start" });
-      saveAnalysisSetup({
-        url: trimmedUrl,
-        focus: "balanced",
-        questionLevel: "standard",
-        questionTypes: DEFAULT_QUESTION_TYPES,
-        questionTargets: "",
-        privateRepoConsent: false,
-        audience
-      });
-      router.push("/setup");
-      return;
-    }
-
-    setIsCheckingRepository(true);
-    try {
-      const response = await fetch("/api/repository-access", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: trimmedUrl, mode })
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "저장소 접근 권한을 확인하지 못했습니다.");
-
-      if (data.private === true) {
-        setPendingPrivateCommitUrl(trimmedUrl);
-        return;
-      }
-      startCommitAnalysis(trimmedUrl);
-    } catch (error) {
-      setQuotaError(error instanceof Error ? error.message : "저장소 접근 권한을 확인하지 못했습니다.");
-    } finally {
-      setIsCheckingRepository(false);
-    }
-  }
-
-  function startCommitAnalysis(commitUrl: string, privateRepoConsent = false) {
-    track("commit_submitted", { source: "start" });
-    const consent = privateRepoConsent ? "&privateRepoConsent=1" : "";
-    router.push(`/commit/analyzing?url=${encodeURIComponent(commitUrl)}${consent}&audience=${audience}`);
+    clearPendingStart();
+    await continueAuthenticatedStart(draft);
   }
 
   function selectMode(nextMode: StartMode) {
@@ -266,7 +302,7 @@ export default function StartPage() {
           </form>
         </div>
       </section>
-      {pendingPrivateCommitUrl ? <PrivateCommitConsent onAccept={() => startCommitAnalysis(pendingPrivateCommitUrl, true)} onCancel={() => setPendingPrivateCommitUrl("")} /> : null}
+      {pendingPrivateCommit ? <PrivateCommitConsent onAccept={() => startCommitAnalysis(pendingPrivateCommit.url, pendingPrivateCommit.audience, true)} onCancel={() => setPendingPrivateCommit(null)} /> : null}
     </main>
   );
 }

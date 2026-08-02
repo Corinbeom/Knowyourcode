@@ -118,7 +118,8 @@ export default function SetupPage() {
         authenticated: false,
         source: "setup"
       });
-      signIn("github");
+      saveAnalysisSetup(setup);
+      void signIn("github", { callbackUrl: "/setup" });
       return;
     }
     if (isQuotaExhausted) return;
