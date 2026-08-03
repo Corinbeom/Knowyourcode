@@ -890,24 +890,24 @@ li {
   align-content: start;
 }
 
-.interactive-demo__score {
-  border: 1px solid rgba(251, 191, 36, 0.28);
+.interactive-demo__status {
+  border: 1px solid rgba(43, 238, 52, 0.28);
   border-radius: 10px;
   padding: 18px;
   display: grid;
   place-items: center;
-  background: rgba(251, 191, 36, 0.08);
+  background: rgba(43, 238, 52, 0.08);
   text-align: center;
-  animation: scoreGlow 2.8s ease-in-out infinite;
 }
 
-.interactive-demo__score strong {
-  color: var(--warning);
-  font-size: 48px;
-  line-height: 1;
+.interactive-demo__status strong {
+  color: var(--primary);
+  font-size: 24px;
+  line-height: 1.25;
+  word-break: keep-all;
 }
 
-.interactive-demo__score span {
+.interactive-demo__status span {
   margin-top: 6px;
   color: var(--muted);
   font-size: 12px;
@@ -962,16 +962,6 @@ li {
   }
   50% {
     box-shadow: 0 0 0 6px rgba(43, 238, 52, 0.06);
-  }
-}
-
-@keyframes scoreGlow {
-  0%,
-  100% {
-    box-shadow: 0 0 0 rgba(251, 191, 36, 0);
-  }
-  50% {
-    box-shadow: 0 0 28px rgba(251, 191, 36, 0.08);
   }
 }
 
@@ -2637,39 +2627,26 @@ textarea::placeholder {
   grid-template-columns: 0.78fr 1fr;
 }
 
-.preview-score {
+.preview-status {
   border-right: 1px solid var(--border);
   padding: 24px;
 }
 
-.preview-score strong {
+.preview-status strong {
   display: block;
   margin-top: 10px;
-  font-size: 44px;
-  line-height: 1;
+  color: var(--primary);
+  font-size: 26px;
+  line-height: 1.25;
+  word-break: keep-all;
 }
 
-.preview-score small,
+.preview-status small,
 .preview-panel small {
   color: var(--muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   text-transform: uppercase;
-}
-
-.progress-track {
-  height: 7px;
-  margin-top: 16px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--surface-light);
-}
-
-.progress-fill {
-  height: 100%;
-  width: 72%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--primary), var(--secondary));
 }
 
 .metric-list {
@@ -3637,7 +3614,7 @@ textarea:focus,
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .preview-score {
+  .preview-status {
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
@@ -3857,7 +3834,6 @@ textarea:focus,
   .analysis-orbit span,
   .evaluation-loading__spinner,
   .interactive-demo__flow button.is-active span,
-  .interactive-demo__score,
   .interactive-demo__file-detail,
   .answer-sample,
   .preview-card,

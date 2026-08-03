@@ -5,7 +5,7 @@ type Preview = {
   question: string;
   file: string;
   code: string[];
-  score: number;
+  level: "안정적 이해" | "대체로 이해" | "부분 이해" | "보강 필요";
   feedback: string;
   criterion: string;
 };
@@ -21,7 +21,7 @@ const PREVIEWS: Record<StartMode, Record<AnalysisAudience, Preview>> = {
         "const analysis = await generateAnalysis(context);",
         "return NextResponse.json(analysis);"
       ],
-      score: 76,
+      level: "대체로 이해",
       feedback: "주요 호출 순서는 맞습니다. 다만 generateAnalysis 실패 시 fallback 경로와 quota 반영 시점을 함께 연결해야 합니다.",
       criterion: "실제 함수 순서와 수정 영향 범위를 연결했는지 봅니다."
     },
@@ -35,7 +35,7 @@ const PREVIEWS: Record<StartMode, Record<AnalysisAudience, Preview>> = {
         "  context.audience",
         ");"
       ],
-      score: 81,
+      level: "안정적 이해",
       feedback: "책임 분리는 설명했지만, 정적 컨텍스트를 별도로 만드는 것이 테스트와 fallback 품질에 주는 이점을 코드 근거로 보완하면 좋습니다.",
       criterion: "설계 선택 이유와 대안을 코드 근거로 설명했는지 봅니다."
     },
@@ -49,7 +49,7 @@ const PREVIEWS: Record<StartMode, Record<AnalysisAudience, Preview>> = {
         "  return buildFallbackAnalysis(context);",
         "}"
       ],
-      score: 73,
+      level: "대체로 이해",
       feedback: "fallback 반환은 짚었지만 provider 오류, quota 차감, 클라이언트의 기본 분석 표시 여부까지 관측 지점을 넓혀야 합니다.",
       criterion: "장애 추적 순서와 운영 영향, 관측 지점을 연결했는지 봅니다."
     }
@@ -64,7 +64,7 @@ const PREVIEWS: Record<StartMode, Record<AnalysisAudience, Preview>> = {
         "+ await recordDelivery(result.id);",
         "+ return result;"
       ],
-      score: 78,
+      level: "대체로 이해",
       feedback: "변경 의도는 맞게 설명했습니다. recordDelivery가 실패했을 때 재전송 여부와 호출부의 반환 타입 변경도 확인해야 합니다.",
       criterion: "diff의 의도와 함께 수정해야 할 호출부를 찾았는지 봅니다."
     },
@@ -76,7 +76,7 @@ const PREVIEWS: Record<StartMode, Record<AnalysisAudience, Preview>> = {
         "await recordDelivery(result.id);",
         "return result;"
       ],
-      score: 84,
+      level: "안정적 이해",
       feedback: "일관성 확보 의도는 잘 설명했습니다. 응답 지연과 실패 격리 관점에서 비동기 분리 대안의 trade-off를 덧붙이면 더 좋습니다.",
       criterion: "변경 이유와 대안의 trade-off를 명확히 설명했는지 봅니다."
     },
@@ -88,7 +88,7 @@ const PREVIEWS: Record<StartMode, Record<AnalysisAudience, Preview>> = {
         "await recordDelivery(result.id);",
         "return result;"
       ],
-      score: 75,
+      level: "대체로 이해",
       feedback: "부분 실패 가능성은 찾았습니다. 재시도 시 idempotency 보장과 전송 성공·기록 실패 조합의 회귀 테스트를 구체화해야 합니다.",
       criterion: "부분 실패, 중복 처리, 테스트 공백을 찾았는지 봅니다."
     }
@@ -128,7 +128,7 @@ export function StartQuestionPreview({ mode, audience }: { mode: StartMode; audi
         <div className="start-preview-feedback">
           <div>
             <span>답변 후 피드백 예시</span>
-            <strong>{preview.score}</strong>
+            <strong>{preview.level}</strong>
           </div>
           <p>{preview.feedback}</p>
           <small>{preview.criterion}</small>

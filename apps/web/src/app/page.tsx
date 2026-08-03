@@ -57,7 +57,7 @@ const INTERACTIVE_DEMOS = [
     weakAnswer: "AuthController에서 로그인 요청을 받고 AuthService에서 토큰을 만들어 응답합니다.",
     betterAnswer:
       "로그인 요청은 AuthController에서 시작해 AuthService로 전달되고, 계정 검증 후 JwtTokenProvider가 토큰 생성을 담당합니다. SecurityConfig에서는 인증 필터와 보호 경로가 등록되어 이후 요청 인증 흐름에 영향을 줍니다.",
-    score: 72
+    level: "대체로 이해"
   },
   {
     label: "데이터 흐름",
@@ -72,7 +72,7 @@ const INTERACTIVE_DEMOS = [
     weakAnswer: "프로필 화면에서 입력한 데이터가 API를 타고 DB에 저장됩니다.",
     betterAnswer:
       "프로필 입력값은 프론트엔드 request 형태로 만들어지고, 서버의 UserService에서 수정 가능 여부와 값 검증을 거칩니다. 이후 UserRepository를 통해 UserEntity에 매핑되어 저장되므로 entity 제약 조건까지 함께 확인해야 합니다.",
-    score: 64
+    level: "대체로 이해"
   },
   {
     label: "변경 영향도",
@@ -87,7 +87,7 @@ const INTERACTIVE_DEMOS = [
     weakAnswer: "MemberService의 탈퇴 로직만 바꾸면 됩니다.",
     betterAnswer:
       "회원 탈퇴 정책 변경은 MemberService의 도메인 로직뿐 아니라 useDeleteAccount의 요청 처리, AuthContext의 로그인 상태 정리, SecurityConfig의 인증 흐름까지 함께 확인해야 합니다. 탈퇴 후 세션과 접근 권한이 어긋나면 UX나 보안 문제가 생길 수 있습니다.",
-    score: 58
+    level: "부분 이해"
   }
 ];
 
@@ -253,9 +253,9 @@ export default function Home() {
               </div>
             </div>
             <div className="interactive-demo__feedback">
-              <div className="interactive-demo__score">
-                <strong>{activeDemo.score}</strong>
-                <span>이해도 점수</span>
+              <div className="interactive-demo__status">
+                <strong>{activeDemo.level}</strong>
+                <span>문항 이해도</span>
               </div>
               <p>{activeDemo.feedback}</p>
               <div className="answer-toggle" role="group" aria-label="답변 비교">
@@ -495,24 +495,21 @@ function HeroPreview() {
         <span>v1</span>
       </div>
       <div className="preview-card__body">
-        <div className="preview-score">
-          <small>이해도 점수</small>
-          <strong>72</strong>
-          <div className="progress-track">
-            <div className="progress-fill" />
-          </div>
+        <div className="preview-status">
+          <small>종합 이해도</small>
+          <strong>대체로 이해</strong>
           <div className="metric-list">
             <div>
               <span>요청 흐름</span>
-              <span>보통</span>
+              <span>대체로 이해</span>
             </div>
             <div>
               <span>변경 영향도</span>
-              <span>주의</span>
+              <span>부분 이해</span>
             </div>
             <div>
               <span>코드 근거</span>
-              <span>파일</span>
+              <span>대체로 이해</span>
             </div>
           </div>
         </div>
