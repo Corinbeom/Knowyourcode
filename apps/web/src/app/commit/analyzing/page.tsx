@@ -6,6 +6,7 @@ import { signIn } from "next-auth/react";
 import { track } from "@vercel/analytics";
 import { saveCommitAnalysisResult } from "@/lib/analysis-session";
 import { commitAnalysisTitle } from "@/lib/analysis-display";
+import { beginGithubLogin, captureProductEvent, type ProductAudience } from "@/lib/product-analytics";
 
 const ANALYSIS_STEPS = [
   ["커밋 diff 읽는 중", "GitHub commit metadata와 변경 파일을 가져옵니다."],
@@ -26,10 +27,11 @@ function CommitAnalyzingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const startedRef = useRef(false);
+  const analyticsStartedRef = useRef(false);
   const activeStepRef = useRef(0);
   const url = searchParams.get("url") ?? "";
   const consentFromStart = searchParams.get("privateRepoConsent") === "1";
-  const audience = searchParams.get("audience") === "interview" || searchParams.get("audience") === "review" ? searchParams.get("audience") : "builder";
+  const audience: ProductAudience = searchParams.get("audience") === "interview" || searchParams.get("audience") === "review" ? searchParams.get("audience") as ProductAudience : "builder";
   const [activeStep, setActiveStep] = useState(0);
   const [isComplete, setIsComplete] = useState(false);
   const [error, setError] = useState("");
@@ -55,6 +57,15 @@ function CommitAnalyzingContent() {
     }, 1300);
 
     async function analyze() {
+      if (!analyticsStartedRef.current) {
+        analyticsStartedRef.current = true;
+        captureProductEvent("analysis_started", {
+          mode: "commit",
+          audience,
+          authenticated: true,
+          source: "analyzing"
+        });
+      }
       const response = await fetch("/api/analyze-commit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -65,6 +76,7 @@ function CommitAnalyzingContent() {
       if (!response.ok) {
         if (data.code === "GITHUB_REAUTH_REQUIRED") {
           window.clearInterval(interval);
+          beginGithubLogin({ mode: "commit", audience, authenticated: true, source: "analyzing" });
           await signIn("github", { callbackUrl: window.location.href });
           return;
         }
@@ -81,6 +93,12 @@ function CommitAnalyzingContent() {
       saveCommitAnalysisResult(data.analysis);
       track("commit_analysis_completed", {
         fileCount: data.analysis?.fileCount ?? 0
+      });
+      captureProductEvent("analysis_completed", {
+        mode: "commit",
+        audience,
+        authenticated: true,
+        source: "analyzing"
       });
       window.clearInterval(interval);
       await playCompletionSteps();

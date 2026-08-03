@@ -10,6 +10,7 @@ import {
   type QuizSession
 } from "@/lib/analysis-session";
 import { buildFullPathQuestionDisplay } from "@/lib/question-display";
+import { captureProductEvent } from "@/lib/product-analytics";
 import type { AnalysisResult, CodeEvidence, QuizAnswer, QuizEvaluationResult } from "@/lib/types";
 
 type QuizState = "answering" | "evaluating" | "error";
@@ -23,6 +24,7 @@ type UsageLimit = {
 export default function QuizPage() {
   const router = useRouter();
   const quizTopRef = useRef<HTMLDivElement | null>(null);
+  const quizStartedRef = useRef(false);
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<QuizAnswer[]>([]);
@@ -47,6 +49,16 @@ export default function QuizPage() {
     setCurrentIndex(nextIndex);
     setAnswers(nextAnswers);
     setAnswerDraft(nextAnswers.find((answer) => answer.questionId === storedAnalysis.questions[nextIndex]?.id)?.answer ?? "");
+
+    if (!quizStartedRef.current) {
+      quizStartedRef.current = true;
+      captureProductEvent("quiz_started", {
+        mode: "project",
+        audience: storedAnalysis.audience ?? "builder",
+        authenticated: true,
+        source: "quiz"
+      });
+    }
 
     if (storedQuiz?.evaluation) {
       router.replace("/result");

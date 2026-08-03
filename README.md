@@ -140,6 +140,7 @@ python -m py_compile apps/api/app/main.py apps/api/app/api/commit.py apps/api/ap
 - Vercel Root Directory는 `apps/web`으로 설정합니다.
 - FastAPI를 별도 서버에 배포한 뒤 `BACKEND_API_URL`을 운영 API 주소로 설정합니다.
 - 운영 Web에는 `AUTH_SECRET`, `AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET`, `API_PROXY_SECRET`, `BACKEND_API_URL`, `GEMINI_API_KEY` 또는 선택한 LLM provider 키를 설정합니다.
+- 제품 퍼널을 수집하려면 `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, `NEXT_PUBLIC_POSTHOG_HOST`를 설정합니다. 내부 QA 계정은 `ANALYTICS_INTERNAL_GITHUB_IDS`에 쉼표로 구분해 등록하며, PostHog에는 저장소 URL·코드·답변을 보내지 않습니다.
 - 운영 API에는 `API_ENV=production`, `API_AUTH_REQUIRED=true`, `API_DOCS_ENABLED=false`, `API_PROXY_SECRET`, `REDIS_URL`, LLM provider 키를 설정합니다. production에서 필수 보안 설정이 빠지면 API가 시작되지 않습니다.
 - 운영 Web에서는 `BACKEND_API_URL`이 없을 때 Next.js fallback 분석/평가를 수행하지 않고 503으로 실패합니다.
 - 평가 요청은 `MAX_EVALUATION_*` 상한으로 payload 크기, 질문 수, 코드 근거 파일/조각 수, excerpt 길이를 제한합니다.
