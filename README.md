@@ -1,176 +1,83 @@
 # KnowYourCode
 
-GitHub 저장소와 커밋을 분석해 사용자가 자신의 프로젝트 구조, 요청 흐름, 데이터 흐름, 변경 영향도를 실제 코드 기준으로 이해하고 있는지 확인하는 AI 코드 이해도 테스트 서비스입니다.
+**내가 만든 코드, 면접에서 설명할 수 있을까?** GitHub 저장소나 커밋을 넣으면 실제 코드로 질문을 만들어 이해도를 확인해 주는 서비스.
+
+👉 **https://knowyourcode.cloud**
+
+<!-- 스크린샷: docs/images/에 넣은 뒤 주석을 풀어요
+<p>
+  <img src="docs/images/repo-mode.png" alt="저장소 분석 결과 화면" width="260">
+  <img src="docs/images/commit-mode.png" alt="커밋 질문 풀이 화면" width="260">
+</p>
+-->
+
+## 할 수 있는 것
+
+- **저장소 모드**: 저장소 URL을 넣으면 구조·요청 흐름·데이터 흐름 리포트와 질문이 나와요. 답하면 코드 근거와 함께 피드백을 받아요.
+- **커밋 모드**: 커밋 URL을 넣으면 변경 의도, 영향 범위, 리뷰 포인트를 정리하고 코드 리뷰처럼 질문해요. 문항마다 다시 볼 파일을 알려줘요.
+- **코드 미리보기**: 질문에 답할 때 관련 코드 조각을 바로 볼 수 있어요.
+
+GitHub 계정으로 로그인해요. 비공개 저장소는 분석할 때마다 동의를 받고, 코드는 서버 DB에 저장하지 않아요. 코드에 섞인 비밀값처럼 보이는 문자열은 분석 전에 가려요.
 
 ## 구조
 
-- `apps/web`: Next.js 기반 웹 앱
-- `apps/api`: FastAPI 기반 API 서버
+```mermaid
+flowchart LR
+  user["브라우저"] --> web["웹 · BFF<br/>Next.js · Vercel"]
+  web -->|내부 요청| api["분석 API<br/>FastAPI · OCI"]
+  api --> gh["GitHub API"]
+  api --> redis[("Redis<br/>사용량 한도")]
+  api --> llm["Gemini<br/>(비면 Groq)"]
+```
 
-현재 Web에는 로컬 개발용 Next.js API fallback이 남아 있고, `BACKEND_API_URL`을 설정하면 분석/평가 요청을 FastAPI로 위임합니다. 운영 Web에서는 `BACKEND_API_URL`, `API_PROXY_SECRET`, GitHub Auth 설정이 없으면 보호 API가 시작 단계에서 실패합니다.
+| 경로 | 역할 | 기술 |
+| --- | --- | --- |
+| [`apps/web/`](apps/web) | 화면, GitHub 로그인, API 프록시 | Next.js 15, TypeScript, Auth.js, Sentry, PostHog |
+| [`apps/api/`](apps/api) | 코드 수집·선별, 질문 생성, 답변 평가, 사용량 한도 | FastAPI, Python 3.12, Redis |
 
-## 요구 사항
+생성된 질문은 경로와 코드 조각을 원본과 대조해요. 근거가 맞지 않거나 겹치면 다른 근거로 다시 만들고, 모델 응답이 비거나 깨지면 모델 없이 만든 기본 질문으로 대체해요.
 
-- Node.js 20 이상
-- npm
-- Python 3.12 이상
+## 로컬 실행
 
-## 환경변수
-
-Web 환경변수는 `apps/web/.env.local`에 둡니다.
+필요한 것: Node.js 20+, Python 3.12+.
 
 ```bash
 cp apps/web/.env.example apps/web/.env.local
-```
-
-FastAPI 환경변수는 `apps/api/.env.local`에 둘 수 있습니다.
-
-```bash
 cp apps/api/.env.example apps/api/.env.local
 ```
 
-로컬 개발에서는 FastAPI가 `apps/api/.env.local`, `apps/api/.env`, `apps/web/.env.local` 순서로 환경변수를 읽습니다. 이미 Web에 LLM 키를 넣어두었다면 API 쪽에 중복으로 넣지 않아도 됩니다.
-
-운영 API 서버에서는 최소한 아래 값을 명시합니다.
-
-```bash
-API_ENV=production
-API_DOCS_ENABLED=false
-API_ALLOWED_ORIGINS=https://knowyourcode.cloud,https://www.knowyourcode.cloud,https://knowyourcode.vercel.app
-API_AUTH_REQUIRED=true
-API_PROXY_SECRET=...
-API_TRUST_PROXY_HEADERS=true
-USER_ANALYSIS_DAILY_LIMIT=3
-USER_EVALUATION_DAILY_LIMIT=10
-IP_ANALYSIS_DAILY_LIMIT=20
-IP_EVALUATION_DAILY_LIMIT=50
-MAX_EVALUATION_PAYLOAD_BYTES=250000
-MAX_EVALUATION_QUESTIONS=10
-MAX_EVALUATION_CONTEXT_FILES=20
-MAX_EVALUATION_EVIDENCE_SNIPPETS=60
-MAX_EVALUATION_EXCERPT_CHARS=5000
-REDIS_URL=redis://127.0.0.1:6379/0
-AI_PROVIDER=gemini
-GEMINI_API_KEY=...
-```
-
-## 설치
-
-Web 의존성:
+LLM 키는 둘 중 한 곳에만 넣어도 돼요. API는 `apps/api/.env.local` → `apps/api/.env` → `apps/web/.env.local` 순서로 읽어요.
 
 ```bash
 npm install
+npm run dev                  # 웹: http://localhost:3000
 ```
 
-API 의존성:
-
 ```bash
-python3 -m venv apps/api/.venv
-source apps/api/.venv/bin/activate
+python3 -m venv apps/api/.venv && source apps/api/.venv/bin/activate
 pip install -r apps/api/requirements.txt
+npm run api:dev              # API: http://127.0.0.1:8000
 ```
 
-## 실행
+웹이 API를 쓰게 하려면 `apps/web/.env.local`에 `BACKEND_API_URL=http://127.0.0.1:8000`을 넣어요. 없으면 로컬에서는 Next.js 안의 대체 분석이 돌고, 운영에서는 503으로 실패해요.
 
-Web:
+## 테스트
 
-```bash
-npm run dev
-```
+| 대상 | 명령 |
+| --- | --- |
+| 웹 | `npm run typecheck && npm run build` |
+| API | `cd apps/api && python -m unittest discover tests` |
 
-API:
+## 배포
 
-```bash
-source apps/api/.venv/bin/activate
-npm run api:dev
-```
+웹은 Vercel(Root Directory `apps/web`), API는 OCI 서버에 올려요. `main`에 API 변경이 들어가면 GitHub Actions가 서버에 접속해 코드를 받고 서비스를 다시 띄워요.
 
-기본 주소:
+운영 환경 변수, 보안 설정, 서버 준비는 [docs/deployment.md](docs/deployment.md)에 있어요.
 
-- Web: `http://localhost:3000`
-- API: `http://127.0.0.1:8000`
+## 문서
 
-FastAPI를 함께 사용할 때는 `apps/web/.env.local`에 아래 값을 설정합니다.
-
-```bash
-BACKEND_API_URL=http://127.0.0.1:8000
-```
-
-## 주요 플로우
-
-### Repo Mode
-
-1. 접근 권한이 있는 GitHub repository URL 입력 (private repository는 OAuth 권한 및 분석별 동의 필요)
-2. 저장소 파일 필터링 및 코드 정제
-3. 프로젝트 리포트와 질문 생성
-4. 사용자가 질문에 답변
-5. 코드 근거 기반 피드백 확인
-
-### Commit Mode
-
-1. 접근 권한이 있는 GitHub commit URL 입력 (private repository는 OAuth 권한 및 분석별 동의 필요)
-2. 커밋 메타데이터와 변경 파일 diff 수집
-3. 변경 의도, 영향 범위, 리뷰 포인트 분석
-4. 커밋 기반 질문 풀이
-5. 문항별 피드백과 다시 볼 파일 확인
-
-## 검증
-
-Web 타입 체크:
-
-```bash
-npm run typecheck
-```
-
-Web 프로덕션 빌드:
-
-```bash
-npm run build
-```
-
-API 문법 확인:
-
-```bash
-source apps/api/.venv/bin/activate
-python -m py_compile apps/api/app/main.py apps/api/app/api/commit.py apps/api/app/schemas/commit.py apps/api/app/services/github_commit.py apps/api/app/services/commit_analysis.py apps/api/app/services/llm.py
-```
-
-## 배포 메모
-
-- Vercel Root Directory는 `apps/web`으로 설정합니다.
-- FastAPI를 별도 서버에 배포한 뒤 `BACKEND_API_URL`을 운영 API 주소로 설정합니다.
-- 운영 Web에는 `AUTH_SECRET`, `AUTH_GITHUB_ID`, `AUTH_GITHUB_SECRET`, `API_PROXY_SECRET`, `BACKEND_API_URL`, `GEMINI_API_KEY` 또는 선택한 LLM provider 키를 설정합니다.
-- 제품 퍼널을 수집하려면 `NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN`, `NEXT_PUBLIC_POSTHOG_HOST`를 설정합니다. 내부 QA 계정은 `ANALYTICS_INTERNAL_GITHUB_IDS`에 쉼표로 구분해 등록하며, PostHog에는 저장소 URL·코드·답변을 보내지 않습니다.
-- 운영 API에는 `API_ENV=production`, `API_AUTH_REQUIRED=true`, `API_DOCS_ENABLED=false`, `API_PROXY_SECRET`, `REDIS_URL`, LLM provider 키를 설정합니다. production에서 필수 보안 설정이 빠지면 API가 시작되지 않습니다.
-- 운영 Web에서는 `BACKEND_API_URL`이 없을 때 Next.js fallback 분석/평가를 수행하지 않고 503으로 실패합니다.
-- 평가 요청은 `MAX_EVALUATION_*` 상한으로 payload 크기, 질문 수, 코드 근거 파일/조각 수, excerpt 길이를 제한합니다.
-- 운영 환경에서는 CORS origin, Redis 기반 rate limit, API key 사용량 제한을 별도로 강화해야 합니다.
-- 운영 FastAPI에서는 `API_ENV=production`, `API_DOCS_ENABLED=false`로 `/docs`, `/redoc`, `/openapi.json`을 비공개 처리합니다.
-- Nginx에서는 `.env`, `.git` 같은 민감 경로를 FastAPI까지 넘기지 않고 차단하는 것을 권장합니다.
-- 운영 API는 `API_AUTH_REQUIRED=true`와 `API_PROXY_SECRET`으로 Next.js 프록시 요청만 허용합니다.
-- FastAPI를 인터넷에 직접 노출하지 말고 Nginx/로드밸런서 뒤에 둡니다. 신뢰 프록시 없이 직접 노출해야 하는 환경에서는 `API_TRUST_PROXY_HEADERS=false`로 설정해 클라이언트가 보낸 `x-forwarded-for`를 rate limit 키로 신뢰하지 않게 합니다.
-- 사용자 quota는 GitHub 로그인 사용자 기준으로 Redis에 저장합니다. 기본값은 일 3회 분석, 일 10회 평가입니다.
-- public/private repo 모두 코드에 실수로 포함된 secret-like 값은 분석 전에 `[REDACTED]`로 마스킹됩니다. private repo는 분석마다 코드 조각의 LLM provider 전송 가능성과 서버 DB 미저장 정책에 동의해야 합니다. GitHub OAuth access token은 서버 전용 세션과 Web→API의 일회성 내부 요청에만 사용하며 저장하거나 로그에 남기지 않습니다.
-
-### API CI/CD
-
-`.github/workflows/deploy-api.yml`은 `main` 브랜치에 API 관련 변경이 push되면 SSH로 OCI 인스턴스에 접속해 FastAPI 서버를 갱신합니다.
-
-GitHub Actions secrets:
-
-```bash
-OCI_HOST=168.107.12.35
-OCI_USER=ubuntu
-OCI_SSH_KEY=...
-OCI_APP_DIR=/home/ubuntu/Knowyourcode
-API_PORT=8000
-API_SERVICE_NAME=knowyourcode-api
-```
-
-`API_PORT`, `API_SERVICE_NAME`은 생략하면 각각 `8000`, `knowyourcode-api`를 사용합니다.
-
-서버에서 `ubuntu` 유저가 API systemd 서비스 파일을 갱신하고 서비스를 재시작할 수 있도록 sudoers에 아래처럼 등록합니다. `systemctl`, `tee` 경로는 서버에서 `which systemctl`, `which tee`로 확인합니다.
-
-```txt
-ubuntu ALL=(ALL) NOPASSWD: /usr/bin/tee /etc/systemd/system/knowyourcode-api.service, /usr/bin/systemctl daemon-reload, /usr/bin/systemctl enable knowyourcode-api, /usr/bin/systemctl restart knowyourcode-api, /usr/bin/systemctl is-active knowyourcode-api
-```
+| 문서 | 내용 |
+| --- | --- |
+| [docs/deployment.md](docs/deployment.md) | 운영 환경 변수, 보안 설정, API 자동 배포 |
+| [docs/roadmap.md](docs/roadmap.md) | 피드백 요약과 작업 우선순위 |
+| [AGENTS.md](AGENTS.md) | 코드 작업 규칙 |
