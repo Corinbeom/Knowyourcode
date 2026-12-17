@@ -4,12 +4,12 @@
 
 👉 **https://knowyourcode.cloud**
 
-<!-- 스크린샷: docs/images/에 넣은 뒤 주석을 풀어요
 <p>
   <img src="docs/images/repo-mode.png" alt="저장소 분석 결과 화면" width="260">
   <img src="docs/images/commit-mode.png" alt="커밋 질문 풀이 화면" width="260">
 </p>
--->
+
+<sub>BlueHour 저장소와 커밋을 실제로 분석한 화면입니다.</sub>
 
 ## 할 수 있는 것
 
